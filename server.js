@@ -589,7 +589,11 @@ async function buildUpstreamCandidates(target, remainingPath, search) {
     const deduped = /^\/emby(?:\/|$)/i.test(p)
       ? (p.replace(/^(?:\/emby)+(?=\/|$)/i, '') || '/')
       : p;
-    candidates.push(base + deduped + search);
+    const primary = base + deduped + search;
+    candidates.push(primary);
+    // 极少数服确实依赖 target 的 /emby + 请求自带的 /emby 原样拼接；
+    // 去重版失败时再回退到原样拼接，兼容两种历史配置。
+    if (primary !== raw) candidates.push(raw);
   } else {
     candidates.push(raw);
     // 仅普通节点路径尝试 /emby 回退；完整 URL 不回退，避免媒体地址被二次拼接。
