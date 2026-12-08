@@ -15,7 +15,7 @@ const path = require('path');
 const dns = require('dns');
 const { spawnSync } = require('child_process');
 
-// VERSION: 2.3.0（媒体 302 默认经 VPS 中转；节点可切换客户端直连；修复形式 B 路径和响应头）
+// VERSION: 2.3.1（修复 /emby 重复拼接：优先去重、失败回退原始拼接；媒体 302 默认经 VPS 中转；节点可切换客户端直连；修复形式 B 路径和响应头）
 const PORT = parseInt(process.env.PORT || '3333', 10);
 const DATA_DIR = path.join(__dirname, 'data');
 const CONFIG_FILE = path.join(DATA_DIR, 'config.json');
@@ -24,8 +24,8 @@ const STATS_FILE = path.join(DATA_DIR, 'stats.json');
 const PANEL_FILE = path.join(__dirname, 'panel.html');
 const VERSION_FILE = path.join(__dirname, 'VERSION');
 const APP_VERSION = (() => {
-  try { return fs.readFileSync(VERSION_FILE, 'utf8').trim() || '2.3.0'; }
-  catch (_) { return '2.3.0'; }
+  try { return fs.readFileSync(VERSION_FILE, 'utf8').trim() || '2.3.1'; }
+  catch (_) { return '2.3.1'; }
 })();
 
 /* ==========================================================
