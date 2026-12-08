@@ -573,13 +573,29 @@ function extractMediaOrigins(text, knownOrigins) {
 async function buildUpstreamCandidates(target, remainingPath, search) {
   const candidates = [];
   // 形式 B 的 target 已是完整媒体 URL，必须保留末尾斜杠和签名路径。
-  let base = remainingPath ? target.replace(/\/+$/, '') : target;
+  const base = remainingPath ? target.replace(/\/+$/, '') : target;
   // remainingPath 为空时不能再补一个 /。
   const p = remainingPath ? (remainingPath.startsWith('/') ? remainingPath : '/' + remainingPath) : '';
-  candidates.push(base + p + search);
-  // 仅普通节点路径尝试 /emby 回退；完整 URL 不回退，避免媒体地址被二次拼接。
-  if (p && !/^\/emby(\/|$)/i.test(p)) {
-    candidates.push(base + '/emby' + p + search);
+  const raw = base + p + search;
+
+  // target 已带 /emby，客户端又自动补了一层 /emby 时，先去掉请求路径开头
+  // 的一层或多层 /emby，避免上游收到 /emby/emby/...。去重版必须排第一，
+  // 因为部分播放器拿到 404 就判定失败，不会再试下一候选。
+  let targetHasEmby = false;
+  try {
+    targetHasEmby = /\/emby$/i.test(new URL(base).pathname.replace(/\/+$/, ''));
+  } catch (_) {}
+  if (remainingPath && targetHasEmby) {
+    const deduped = /^\/emby(?:\/|$)/i.test(p)
+      ? (p.replace(/^(?:\/emby)+(?=\/|$)/i, '') || '/')
+      : p;
+    candidates.push(base + deduped + search);
+  } else {
+    candidates.push(raw);
+    // 仅普通节点路径尝试 /emby 回退；完整 URL 不回退，避免媒体地址被二次拼接。
+    if (p && !/^\/emby(\/|$)/i.test(p)) {
+      candidates.push(base + '/emby' + p + search);
+    }
   }
   return candidates;
 }
