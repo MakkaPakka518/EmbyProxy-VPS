@@ -15,7 +15,7 @@ const path = require('path');
 const dns = require('dns');
 const { spawnSync } = require('child_process');
 
-// VERSION: 2.3.1（修复 /emby 重复拼接：优先去重、失败回退原始拼接；媒体 302 默认经 VPS 中转；节点可切换客户端直连；修复形式 B 路径和响应头）
+// VERSION: 2.3.2（候选回退增强：404/5xx 之外，200 登录页、HTML 错误页、空响应、媒体 JSON 错误也切下一候选；按 target+UA+媒体/API 记住成功候选并优先复用；保留 2.3.1 的 /emby 去重与回退、媒体 302 中转）
 const PORT = parseInt(process.env.PORT || '3333', 10);
 const DATA_DIR = path.join(__dirname, 'data');
 const CONFIG_FILE = path.join(DATA_DIR, 'config.json');
@@ -24,8 +24,8 @@ const STATS_FILE = path.join(DATA_DIR, 'stats.json');
 const PANEL_FILE = path.join(__dirname, 'panel.html');
 const VERSION_FILE = path.join(__dirname, 'VERSION');
 const APP_VERSION = (() => {
-  try { return fs.readFileSync(VERSION_FILE, 'utf8').trim() || '2.3.1'; }
-  catch (_) { return '2.3.1'; }
+  try { return fs.readFileSync(VERSION_FILE, 'utf8').trim() || '2.3.2'; }
+  catch (_) { return '2.3.2'; }
 })();
 
 /* ==========================================================
@@ -570,6 +570,67 @@ function extractMediaOrigins(text, knownOrigins) {
 }
 
 /* ---------- 上游请求 ---------- */
+// 判断请求是否像 Emby/Jellyfin API 或静态资源，用于保守启用 /emby 双向回退。
+function isLikelyMediaServerPath(pathname) {
+  return /^\/(?:Items|Videos|Audio|Sessions|Users|System|Library|LiveTv|Shows|Movies|Artists|Albums|Playlists|Channels|Packages|Devices|Socket|socket|web|emby|Images|Branding|Environment|DisplayPreferences|Trailers|Collections|Genres|Persons|Studios|Years)(?:\/|$)/i.test(pathname);
+}
+function isLikelyMediaStreamPath(pathname) {
+  const value = String(pathname || '');
+  return /\/(?:videos?|audio|stream|original|transcode|live|hls|dash|playlist|segments?|subtitles?|attachments?|download)(?:\/|$)/i.test(value)
+    || /\.(?:mkv|mp4|ts|m4v|webm|flv|mov|avi|m3u8|mpd|aac|mp3|flac|m4a|ogg|opus)(?:$|[?#])/i.test(value);
+}
+// 上游返回 200 也可能只是登录页、空响应、HTML 错误页或 JSON 错误；
+// 这些“状态成功但内容不对”的响应必须继续尝试下一候选，否则播放器会停在这里播不出。
+function isBadCandidateResponse(response, requestPath, method) {
+  const status = response.status;
+  const path = String(requestPath || '/');
+  const looksMedia = isLikelyMediaStreamPath(path);
+  const looksApi = isLikelyMediaServerPath(path);
+  const looksWeb = /(?:^|\/)(?:web|index\.html|favicon\.ico|manifest\.json|serviceworker\.js)(?:\/|$|\?)/i.test(path);
+  const retryableStatus = status === 404 || status === 502 || status === 503 || status === 504
+    || ((method === 'GET' || method === 'HEAD' || /PlaybackInfo/i.test(path))
+      && [400, 401, 403, 405, 406, 410, 500, 501].includes(status));
+  if (retryableStatus) return true;
+  if ([301, 302, 303, 307, 308].includes(status)) {
+    const location = (response.headers.get('location') || '').toLowerCase();
+    if (/\/(?:web|login|signin|index\.html)(?:\/|$|\?)/i.test(location)) return true;
+    if (location === '/' && (looksMedia || looksApi)) return true;
+  }
+  if ((status === 200 || status === 206) && !looksWeb) {
+    const contentType = (response.headers.get('content-type') || '').toLowerCase();
+    const contentLength = response.headers.get('content-length');
+    if (contentType.includes('text/html') && (looksMedia || looksApi)) return true;
+    if (contentLength === '0' && method !== 'HEAD' && (method === 'GET' || looksMedia || /PlaybackInfo/i.test(path))) return true;
+    if (contentType.includes('application/json') && looksMedia) return true;
+    if ((contentType.startsWith('video/') || contentType.startsWith('audio/') || contentType.includes('octet-stream')) && looksApi && !looksMedia) return true;
+  }
+  return false;
+}
+function upstreamCandidateKey(targetBase, request, remainingPath) {
+  try {
+    const parsed = new URL(targetBase);
+    const kind = isLikelyMediaStreamPath(remainingPath) ? 'media' : 'api';
+    return parsed.origin + parsed.pathname.replace(/\/+$/, '') + '|' + (request.headers['user-agent'] || '') + '|' + kind;
+  } catch (e) { return ''; }
+}
+function orderUpstreamCandidates(candidates, targetBase, request, remainingPath) {
+  const key = upstreamCandidateKey(targetBase, request, remainingPath);
+  if (!key) return candidates;
+  const preferred = upstreamCandidatePreference.get(key);
+  if (!preferred) return candidates;
+  const index = candidates.indexOf(preferred);
+  if (index <= 0) return candidates;
+  const ordered = candidates.slice();
+  ordered.splice(index, 1);
+  ordered.unshift(preferred);
+  return ordered;
+}
+function rememberUpstreamCandidate(key, candidateUrl) {
+  if (!key) return;
+  if (upstreamCandidatePreference.size > 800) upstreamCandidatePreference.clear();
+  upstreamCandidatePreference.set(key, candidateUrl);
+}
+
 async function buildUpstreamCandidates(target, remainingPath, search) {
   const candidates = [];
   // 形式 B 的 target 已是完整媒体 URL，必须保留末尾斜杠和签名路径。
@@ -670,6 +731,7 @@ async function resolveV4V6(urlStr, family) {
 
 /* ---------- 缓存 ---------- */
 const cacheStore = new Map(); // url -> { buf, headers, expires }
+const upstreamCandidatePreference = new Map(); // 按 target+UA+媒体/API 记住成功候选，下次优先
 
 function getCache(url) {
   const item = cacheStore.get(url);
@@ -788,7 +850,10 @@ async function handleProxy(req, res, pathname, search) {
   let lastError = null;
 
   for (const target of targetUrls) {
-    const candidates = await buildUpstreamCandidates(target, remainingPath, search);
+    const candidateKey = upstreamCandidateKey(target, req, remainingPath);
+    const candidates = orderUpstreamCandidates(
+      await buildUpstreamCandidates(target, remainingPath, search), target, req, remainingPath
+    );
 
     for (let j = 0; j < candidates.length; j++) {
       const candidateUrl = candidates[j];
@@ -863,10 +928,26 @@ async function handleProxy(req, res, pathname, search) {
         targetUrlObj = targetUrl;
 
         const status = upstreamRes.status;
-        // 上游失败回退
-        if ([404, 502, 503, 504].includes(status) && j < candidates.length - 1) {
-          if (upstreamRes.body) await upstreamRes.body.cancel();
+        // 候选回退：除了 404/5xx，也识别 200 登录页、空响应、HTML 错误页、
+        // JSON 错误流等“状态成功但内容不对”的响应；否则旧服会拿到一个
+        // 200 后直接停止重试，播放器仍然播不出来。
+        const candidateFailed = isBadCandidateResponse(upstreamRes, remainingPath, req.method);
+        if (candidateFailed && j < candidates.length - 1) {
+          lastError = new Error(`候选 ${j + 1} 返回不可用响应 HTTP ${status}`);
+          if (upstreamRes.body) {
+            try { await upstreamRes.body.cancel(); } catch (_) {}
+          }
           continue;
+        }
+        if ([502, 503, 504].includes(status)) {
+          lastError = new Error(`上游返回 HTTP ${status}`);
+          if (candidateKey && j === candidates.length - 1) upstreamCandidatePreference.delete(candidateKey);
+          continue;
+        }
+        if (candidateFailed) {
+          if (candidateKey && j === candidates.length - 1) upstreamCandidatePreference.delete(candidateKey);
+        } else if (candidateKey) {
+          rememberUpstreamCandidate(candidateKey, candidateUrl);
         }
 
         const upstreamHeaders = sanitizeUpstreamHeaders(upstreamRes.headers);
