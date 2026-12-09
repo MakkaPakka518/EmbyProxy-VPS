@@ -1244,7 +1244,7 @@ function renderRoutes() {
       : '';
     return `
     <div class="emby-card" data-prefix="${escapeHtml(r.prefix)}">
-      <div class="card-header">
+      <div class="card-header" onclick="if(!event.target.closest('.node-toggle,.drag-handle')) toggleNodeCard(this.querySelector('.node-toggle'))">
         <div class="card-title-group">
           <div class="emby-icon">${iconHtml}</div>
           <div class="card-title-txt">
