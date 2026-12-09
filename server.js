@@ -15,17 +15,19 @@ const path = require('path');
 const dns = require('dns');
 const { spawnSync } = require('child_process');
 
-// VERSION: 2.3.2（候选回退增强：404/5xx 之外，200 登录页、HTML 错误页、空响应、媒体 JSON 错误也切下一候选；按 target+UA+媒体/API 记住成功候选并优先复用；保留 2.3.1 的 /emby 去重与回退、媒体 302 中转）
+// VERSION: 2.3.3（同步总览页、登录演示、节点卡折叠与测速超时；不包含保活、下载与伪装功能）
+// 2.3.2（候选回退增强：404/5xx 之外，200 登录页、HTML 错误页、空响应、媒体 JSON 错误也切下一候选；按 target+UA+媒体/API 记住成功候选并优先复用；保留 2.3.1 的 /emby 去重与回退、媒体 302 中转）
 const PORT = parseInt(process.env.PORT || '3333', 10);
 const DATA_DIR = path.join(__dirname, 'data');
 const CONFIG_FILE = path.join(DATA_DIR, 'config.json');
 const ROUTES_FILE = path.join(DATA_DIR, 'routes.json');
 const STATS_FILE = path.join(DATA_DIR, 'stats.json');
+const DEMO_DIR = path.join(__dirname, 'demo');
 const PANEL_FILE = path.join(__dirname, 'panel.html');
 const VERSION_FILE = path.join(__dirname, 'VERSION');
 const APP_VERSION = (() => {
-  try { return fs.readFileSync(VERSION_FILE, 'utf8').trim() || '2.3.2'; }
-  catch (_) { return '2.3.2'; }
+  try { return fs.readFileSync(VERSION_FILE, 'utf8').trim() || '2.3.3'; }
+  catch (_) { return '2.3.3'; }
 })();
 
 /* ==========================================================
@@ -174,7 +176,7 @@ function getClientCountry(req) {
   const c = (req.headers['cf-ipcountry'] || req.headers['x-country'] || '').trim().toUpperCase();
   return c || '';
 }
-const IPG_BYPASS_PREFIX = ['/api/', '/entry', '/catch', '/favicon.ico', '/__client_rtt__', '/speedtest'];
+const IPG_BYPASS_PREFIX = ['/api/', '/entry', '/catch', '/favicon.ico', '/__client_rtt__', '/speedtest', '/demo/'];
 function isIpGuardBypass(p) {
   return IPG_BYPASS_PREFIX.some(pre => p === pre || p.startsWith(pre));
 }
@@ -1423,6 +1425,64 @@ async function handleApi(req, res, url) {
     }
   }
 
+  /* ---- 总览：节点/播放/缓存/版本聚合（无保活、无伪装、无下载字段） ---- */
+  if (url.pathname === '/api/overview' && req.method === 'GET') {
+    if (!role) return sendJSON(res, 403, { success: false, error: 'Forbidden' });
+    const isAdmin = role === 'admin';
+    const today = new Date(Date.now() + 8 * 3600000).toISOString().split('T')[0];
+    const dayStats = stats[today] || {};
+    let todayPlay = 0;
+    for (const prefix of Object.keys(dayStats)) todayPlay += Number(dayStats[prefix] && dayStats[prefix].count) || 0;
+    const trend = [];
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(Date.now() + 8 * 3600000 - i * 86400000);
+      const ds = d.toISOString().split('T')[0];
+      const day = stats[ds] || {};
+      let count = 0;
+      for (const k of Object.keys(day)) count += Number(day[k] && day[k].count) || 0;
+      trend.push({ date: ds, count });
+    }
+    const nodes = routes.map(r => {
+      const day = dayStats[r.prefix] || {};
+      return {
+        prefix: r.prefix,
+        remark: r.remark || '',
+        icon: r.icon || '',
+        mode: r.mode || 'off',
+        v6: r.v6 || 'auto',
+        cache_img: r.cache_img !== false,
+        relay_media: r.relay_media !== 'off',
+        target: isAdmin ? (r.target || '') : '',
+        todayPlay: Number(day.count) || 0,
+        lastPlay: day.lastPlay || ''
+      };
+    });
+    const upd = updateCtl ? updateCtl.snapshot() : null;
+    return sendJSON(res, 200, {
+      success: true,
+      role,
+      isAdmin,
+      now: Date.now(),
+      version: APP_VERSION,
+      uptime: Math.floor(process.uptime()),
+      totalNodes: routes.length,
+      nodes,
+      today,
+      todayPlay,
+      trend,
+      cache: { entries: cacheStore.size },
+      update: isAdmin ? {
+        supported: !!updateCtl,
+        current: APP_VERSION,
+        latest: (upd && upd.latest) || '',
+        available: !!(upd && upd.available),
+        running: !!(upd && upd.running),
+        ok: upd ? upd.ok : null,
+        error: (upd && upd.error) || ''
+      } : null
+    });
+  }
+
   if (url.pathname === '/api/purge-cache' && req.method === 'POST') {
     if (!needAdmin(url.pathname)) return;
     const n = cacheStore.size;
@@ -1442,6 +1502,43 @@ function getPanelHtml() {
   try { panelHtml = fs.readFileSync(PANEL_FILE, 'utf8'); }
   catch (e) { panelHtml = '<h1>panel.html 缺失</h1>'; }
   return panelHtml;
+}
+
+function serveDemoFile(req, res, fileName) {
+  const file = path.join(DEMO_DIR, fileName);
+  let stat;
+  try { stat = fs.statSync(file); }
+  catch (e) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Not found'); return; }
+  const total = stat.size;
+  const type = fileName.endsWith('.mp4') ? 'video/mp4' : 'image/jpeg';
+  const headers = {
+    'Content-Type': type,
+    'Accept-Ranges': 'bytes',
+    'Cache-Control': 'public, max-age=86400, immutable',
+    'X-Content-Type-Options': 'nosniff'
+  };
+  const range = req.headers.range;
+  if (range && /^bytes=/.test(range)) {
+    const m = /^bytes=(\d*)-(\d*)$/.exec(range);
+    if (!m) { res.writeHead(416, Object.assign({}, headers, { 'Content-Range': `bytes */${total}` })); res.end(); return; }
+    let start = m[1] ? parseInt(m[1], 10) : Math.max(0, total - parseInt(m[2] || '0', 10));
+    let end = m[1] && m[2] ? parseInt(m[2], 10) : total - 1;
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end < start || start >= total) {
+      res.writeHead(416, Object.assign({}, headers, { 'Content-Range': `bytes */${total}` })); res.end(); return;
+    }
+    end = Math.min(end, total - 1);
+    res.writeHead(206, Object.assign({}, headers, { 'Content-Length': end - start + 1, 'Content-Range': `bytes ${start}-${end}/${total}` }));
+    if (req.method === 'HEAD') { res.end(); return; }
+    const stream = fs.createReadStream(file, { start, end });
+    stream.on('error', () => { try { res.destroy(); } catch (_) {} });
+    stream.pipe(res);
+    return;
+  }
+  res.writeHead(200, Object.assign({}, headers, { 'Content-Length': total }));
+  if (req.method === 'HEAD') { res.end(); return; }
+  const stream = fs.createReadStream(file);
+  stream.on('error', () => { try { res.destroy(); } catch (_) {} });
+  stream.pipe(res);
 }
 
 const server = http.createServer(async (req, res) => {
@@ -1475,6 +1572,11 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(ENTRY_UI);
       return;
+    }
+
+    // 总览反代效果演示素材（固定白名单，不参与 Token 与 IP 门禁）
+    if (url.pathname === '/demo/1.jpg' || url.pathname === '/demo/2.mp4') {
+      return serveDemoFile(req, res, path.basename(url.pathname));
     }
 
     // API

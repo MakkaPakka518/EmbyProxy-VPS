@@ -220,6 +220,111 @@
         .container { padding-top: 118px; }
     }
 
+
+    /* ===== 总览页（普通版 2.3.3） ===== */
+    .ov-section { display: flex; flex-direction: column; gap: 14px; margin-bottom: 18px; }
+    .ov-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 2px; }
+    .ov-head h2 { margin: 0; font-size: 18px; display: inline-flex; align-items: center; gap: 8px; }
+    .ov-head h2 svg { color: var(--primary); }
+    .ov-head .ov-sub { font-size: 12px; color: var(--text-sec); }
+    .ov-hero { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+    .ov-hero-main { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .ov-status-dot { width: 10px; height: 10px; border-radius: 50%; background: #34c759; box-shadow: 0 0 0 5px rgba(52,199,89,.14); flex-shrink: 0; }
+    .ov-hero h3 { margin: 0; font-size: 17px; font-weight: 800; }
+    .ov-hero p { margin: 3px 0 0; font-size: 12px; color: var(--text-sec); }
+    .ov-hero-meta { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+    .ov-chip { display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border: 1px solid var(--border); border-radius: 999px; background: rgba(127,127,127,.05); color: var(--text-sec); font-size: 11px; font-weight: 700; white-space: nowrap; }
+    .ov-chip.good { color: var(--primary); border-color: color-mix(in srgb, var(--primary) 34%, var(--border)); background: color-mix(in srgb, var(--primary) 9%, transparent); }
+    .ov-chip.warn { color: #c47a00; border-color: rgba(255,149,0,.32); background: rgba(255,149,0,.08); }
+    .ov-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+    .ov-kpi { padding: 14px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); min-width: 0; }
+    .ov-kpi span { display: block; color: var(--text-sec); font-size: 11px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ov-kpi b { display: block; margin-top: 5px; font-size: 22px; line-height: 1.05; font-weight: 850; letter-spacing: -.03em; color: var(--text); font-variant-numeric: tabular-nums; }
+    .ov-kpi small { display: block; margin-top: 3px; font-size: 10px; color: var(--text-sec); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ov-trend { display: flex; align-items: flex-end; gap: 8px; height: 92px; padding: 8px 2px 0; }
+    .ov-bar { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 5px; height: 100%; }
+    .ov-bar i { display: block; width: 100%; max-width: 34px; min-height: 4px; border-radius: 6px 6px 3px 3px; background: linear-gradient(180deg, var(--primary), color-mix(in srgb, var(--primary) 45%, transparent)); opacity: .85; transition: height .35s ease; }
+    .ov-bar em { font-style: normal; font-size: 9px; color: var(--text-sec); white-space: nowrap; }
+    .ov-bar b { font-size: 10px; color: var(--text-sec); font-weight: 700; font-variant-numeric: tabular-nums; }
+    .ov-node-list { display: flex; flex-direction: column; gap: 7px; }
+    .ov-node-row { display: flex; align-items: center; gap: 9px; padding: 8px 9px; border: 1px solid var(--border); border-radius: 9px; background: rgba(127,127,127,.035); min-width: 0; }
+    .ov-node-ic { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: color-mix(in srgb, var(--primary) 9%, transparent); color: var(--primary); flex-shrink: 0; overflow: hidden; }
+    .ov-node-ic img { width: 100%; height: 100%; object-fit: cover; }
+    .ov-node-info { min-width: 0; flex: 1; }
+    .ov-node-info b { display: block; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ov-node-info span { display: block; font-size: 10px; color: var(--text-sec); margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ov-node-play { font-size: 11px; font-weight: 750; color: var(--text-sec); white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .ov-empty { padding: 20px 8px; text-align: center; color: var(--text-sec); font-size: 12px; }
+    .ov-demo .demo-stage { aspect-ratio: 16 / 7.2; }
+    .ov-demo-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 9px; }
+    .ov-demo-head h3 { margin: 0; font-size: 14px; }
+    .ov-demo-head span { font-size: 10px; color: var(--text-sec); }
+
+    /* 演示对比卡 */
+    .demo-card { padding: 13px; overflow: hidden; }
+    .demo-stage { position: relative; aspect-ratio: 16 / 9; overflow: hidden; isolation: isolate; border-radius: 13px; border: 1px solid color-mix(in srgb, var(--primary) 16%, var(--border)); background: #0c1511; box-shadow: inset 0 0 0 1px rgba(255,255,255,.03), 0 10px 24px -20px rgba(11,24,17,.8); touch-action: pan-y; user-select: none; -webkit-user-select: none; }
+    .demo-layer { position: absolute; inset: 0; }
+    .demo-before { z-index: 2; clip-path: inset(0 calc(100% - var(--split, 72%)) 0 0); transition: clip-path 1.1s cubic-bezier(.22,.8,.22,1); }
+    .demo-after { z-index: 1; background: #0c1511; }
+    .demo-before img, .demo-after video { display: block; width: 100%; height: 100%; object-fit: cover; }
+    .demo-before img { filter: grayscale(.55) brightness(.52) saturate(.7); transform: scale(1.015); }
+    .demo-after video { filter: saturate(1.06) contrast(1.02); }
+    .demo-shade { position: absolute; inset: 0; pointer-events: none; }
+    .demo-before .demo-shade { background: linear-gradient(180deg, rgba(7,12,9,.52), transparent 38%, rgba(7,12,9,.7)), radial-gradient(circle at 50% 48%, rgba(25,40,30,.15), rgba(5,8,6,.36)); }
+    .demo-after .demo-shade { background: linear-gradient(180deg, rgba(0,0,0,.24), transparent 45%, rgba(0,0,0,.64)); }
+    .demo-top { position: absolute; top: 8px; left: 8px; right: 8px; z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 6px; pointer-events: none; }
+    .demo-top.after { justify-content: flex-end; }
+    .demo-top.after .demo-tag { order: 2; }
+    .demo-tag { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border: 1px solid; border-radius: 999px; font-size: 9.5px; font-weight: 800; letter-spacing: .03em; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+    .demo-tag.bad { color: #ffd2ca; background: rgba(94,25,20,.62); border-color: rgba(255,130,110,.42); }
+    .demo-tag.good { color: #e9ffc3; background: rgba(28,65,25,.6); border-color: rgba(190,243,126,.48); }
+    .demo-error { position: absolute; inset: 0 0 26px; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: #fff; text-align: center; pointer-events: none; }
+    .demo-error-icon { display: grid; place-items: center; width: 25px; height: 25px; margin-bottom: 1px; border: 1px solid rgba(255,144,126,.7); border-radius: 50%; background: rgba(126,31,24,.55); color: #ffb0a2; font-size: 15px; font-weight: 800; box-shadow: 0 0 0 4px rgba(214,91,75,.08); }
+    .demo-error strong { font-size: 12.5px; font-weight: 800; text-shadow: 0 2px 7px rgba(0,0,0,.6); }
+    .demo-error small { color: rgba(255,255,255,.68); font-size: 9px; }
+    .demo-caption { position: absolute; left: 10px; bottom: 8px; z-index: 7; display: flex; flex-direction: column; gap: 1px; width: max-content; max-width: 62%; color: #fff; pointer-events: none; text-shadow: 0 2px 8px rgba(0,0,0,.75); }
+    .demo-caption strong { font-size: 15px; font-weight: 850; line-height: 1.1; letter-spacing: -.02em; }
+    .demo-caption span { color: rgba(255,255,255,.76); font-size: 8.5px; font-weight: 600; white-space: nowrap; }
+    .demo-speed { position: absolute; right: 9px; bottom: 8px; z-index: 4; display: inline-flex; align-items: center; gap: 4px; padding: 3px 6px; border: 1px solid rgba(200,255,138,.35); border-radius: 999px; background: rgba(7,18,10,.55); color: #e9ffc3; font-size: 8.5px; font-weight: 700; white-space: nowrap; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+    .demo-speed i { width: 5px; height: 5px; border-radius: 50%; background: #bff36b; box-shadow: 0 0 0 3px rgba(191,243,107,.16); animation: demoPulse 1.6s ease-in-out infinite; }
+    .demo-divider { position: absolute; top: 0; bottom: 0; left: var(--split, 72%); z-index: 5; width: 1px; background: rgba(255,255,255,.92); box-shadow: 0 0 0 1px rgba(0,0,0,.25); pointer-events: none; transition: left 1.1s cubic-bezier(.22,.8,.22,1); }
+    .demo-handle { position: absolute; top: 50%; left: var(--split, 72%); z-index: 6; display: grid; place-items: center; width: 32px; height: 32px; border: 1.5px solid rgba(255,255,255,.95); border-radius: 50%; background: var(--card); color: var(--primary); cursor: ew-resize; box-shadow: 0 10px 24px rgba(0,0,0,.3), 0 0 0 1px rgba(0,0,0,.18); transform: translate(-50%,-50%); transition: left 1.1s cubic-bezier(.22,.8,.22,1), transform .18s ease, box-shadow .18s ease; -webkit-tap-highlight-color: transparent; }
+    .demo-handle span { font-size: 13.5px; font-weight: 800; line-height: 1; transform: translateY(-.5px); }
+    .demo-handle:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+    .demo-handle:active { transform: translate(-50%,-50%) scale(.94); }
+    .demo-stage.dragging .demo-before, .demo-stage.dragging .demo-divider, .demo-stage.dragging .demo-handle { transition: none; }
+    @keyframes demoPulse { 0%,100% { opacity: .55; transform: scale(.85); } 50% { opacity: 1; transform: scale(1); } }
+    .login-demo { width: 100%; max-width: 480px; }
+    .login-demo .demo-stage { aspect-ratio: 16 / 7.4; border-radius: 11px; }
+    .login-demo-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+    .login-demo-head span { font-size: 10px; color: var(--text-sec); }
+    .demo-pill { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border: 1px solid color-mix(in srgb, var(--primary) 30%, var(--border)); border-radius: 999px; background: color-mix(in srgb, var(--primary) 9%, transparent); color: var(--primary); font-size: 10px; font-weight: 800; }
+    .demo-pill i { width: 5px; height: 5px; border-radius: 50%; background: var(--primary); }
+    #loginPage { flex-direction: column; gap: 18px; padding: 32px 16px; overflow-y: auto; }
+
+    /* 节点卡默认收起：只展示摘要与延迟，展开后显示全部设置 */
+    .card-head-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+    .node-toggle { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 1px solid var(--border); border-radius: 8px; background: rgba(127,127,127,.05); color: var(--text-sec); cursor: pointer; transition: .18s; -webkit-tap-highlight-color: transparent; }
+    .node-toggle svg { width: 14px; height: 14px; transition: transform .22s ease; }
+    .node-toggle:hover { color: var(--primary); border-color: var(--primary); background: color-mix(in srgb, var(--primary) 9%, transparent); }
+    .emby-card.expanded .node-toggle svg { transform: rotate(180deg); }
+    .node-brief { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+    .emby-card.expanded .node-brief { display: none; }
+    .node-brief .badge { font-size: 10px; padding: 3px 7px; }
+    .emby-card:not(.expanded) .info-row { display: none; }
+    .emby-card:not(.expanded) .card-footer .btn-edit,
+    .emby-card:not(.expanded) .card-footer .btn-del { display: none; }
+    .emby-card:not(.expanded) .card-header { border-bottom: none; padding-bottom: 0; }
+    @media (min-width: 760px) {
+      .ov-demo .demo-stage { aspect-ratio: 16 / 5.4; max-height: 420px; }
+    }
+    @media (max-width: 560px) {
+      .ov-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .ov-kpi b { font-size: 19px; }
+      .ov-hero { align-items: flex-start; }
+      .ov-demo .demo-stage { aspect-ratio: 16 / 8.6; }
+    }
+
     /* TG PERSONA 同款深绿青柠主题 */
     :root {
         color-scheme: light;
@@ -401,6 +506,30 @@
         <input type="password" id="tokenInput" placeholder="请输入密钥 TOKEN" onkeydown="if(event.key==='Enter') doLogin()">
         <button onclick="doLogin()">验 证 登 录</button>
     </div>
+    <div class="card demo-card login-demo" aria-label="反代效果演示">
+        <div class="login-demo-head"><span class="demo-pill"><i></i>反代效果</span><span>拖动中间圆钮对比</span></div>
+        <div class="demo-stage" id="lgDemoStage" style="--split:72%">
+            <div class="demo-layer demo-before">
+                <img src="/demo/1.jpg" alt="愚者之夜反代前加载失败" draggable="false">
+                <div class="demo-shade"></div>
+                <div class="demo-top"><span class="demo-tag bad">反代前</span></div>
+                <div class="demo-error">
+                    <span class="demo-error-icon">!</span>
+                    <strong>加载失败</strong>
+                    <small>连接超时 · 0 KB/s</small>
+                </div>
+            </div>
+            <div class="demo-layer demo-after">
+                <video id="lgDemoVideo" src="/demo/2.mp4" poster="/demo/1.jpg" muted loop playsinline preload="metadata"></video>
+                <div class="demo-shade"></div>
+                <div class="demo-top after"><span class="demo-tag good">反代后</span></div>
+                <div class="demo-speed"><i></i>流畅播放</div>
+            </div>
+            <div class="demo-caption"><strong>愚者之夜</strong><span>第 01 集 · 反代演示</span></div>
+            <div class="demo-divider" id="lgDemoDivider"></div>
+            <button class="demo-handle" id="lgDemoHandle" type="button" role="slider" aria-label="拖动对比反代前后" aria-valuemin="0" aria-valuemax="100" aria-valuenow="72"><span>⇆</span></button>
+        </div>
+    </div>
 </div>
 
 <!-- ==================== 主面板 ==================== -->
@@ -426,6 +555,77 @@
     </div>
 
     <div class="container">
+        <section class="ov-section" id="overviewSection" aria-label="总览">
+            <div class="ov-head">
+                <div>
+                    <h2><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg> 总览</h2>
+                    <div class="ov-sub">Emby 反代运行状态 · 今日播放 · 缓存与节点</div>
+                </div>
+                <span class="ov-chip" id="ovUpdated">读取中…</span>
+            </div>
+
+            <div class="card ov-hero">
+                <div class="ov-hero-main">
+                    <span class="ov-status-dot" id="ovStatusDot"></span>
+                    <div>
+                        <h3 id="ovHeroTitle">服务运行中</h3>
+                        <p id="ovHeroSub">正在汇总节点与播放数据…</p>
+                    </div>
+                </div>
+                <div class="ov-hero-meta">
+                    <span class="ov-chip" id="ovVersion">v--</span>
+                    <span class="ov-chip good" id="ovUpdateChip">已是最新</span>
+                </div>
+            </div>
+
+            <div class="ov-kpis" id="ovKpis">
+                <div class="ov-kpi"><span>反代节点</span><b>--</b><small>正在读取</small></div>
+                <div class="ov-kpi"><span>今日播放</span><b>--</b><small>正在读取</small></div>
+                <div class="ov-kpi"><span>缓存条目</span><b>--</b><small>正在读取</small></div>
+                <div class="ov-kpi"><span>运行时长</span><b>--</b><small>正在读取</small></div>
+            </div>
+
+            <div class="card demo-card ov-demo" aria-label="反代效果演示">
+                <div class="ov-demo-head"><h3>反代效果</h3><span>拖动中间圆钮对比 · 循环播放</span></div>
+                <div class="demo-stage" id="ovDemoStage" style="--split:72%">
+                    <div class="demo-layer demo-before">
+                        <img src="/demo/1.jpg" alt="愚者之夜反代前加载失败" draggable="false">
+                        <div class="demo-shade"></div>
+                        <div class="demo-top"><span class="demo-tag bad">反代前</span></div>
+                        <div class="demo-error">
+                            <span class="demo-error-icon">!</span>
+                            <strong>加载失败</strong>
+                            <small>连接超时 · 0 KB/s</small>
+                        </div>
+                    </div>
+                    <div class="demo-layer demo-after">
+                        <video id="ovDemoVideo" src="/demo/2.mp4" poster="/demo/1.jpg" muted loop playsinline preload="auto"></video>
+                        <div class="demo-shade"></div>
+                        <div class="demo-top after"><span class="demo-tag good">反代后</span></div>
+                        <div class="demo-speed"><i></i>流畅播放</div>
+                    </div>
+                    <div class="demo-caption"><strong>愚者之夜</strong><span>第 01 集 · 反代演示</span></div>
+                    <div class="demo-divider" id="ovDemoDivider"></div>
+                    <button class="demo-handle" id="ovDemoHandle" type="button" role="slider" aria-label="拖动对比反代前后" aria-valuemin="0" aria-valuemax="100" aria-valuenow="72"><span>⇆</span></button>
+                </div>
+            </div>
+
+            <div class="card">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px;">
+                    <h3 style="margin:0;">近 7 天播放</h3>
+                    <button class="btn-ghost" onclick="loadOverview()" style="padding:5px 10px;font-size:12px;">刷新</button>
+                </div>
+                <div class="ov-trend" id="ovTrend"><div class="ov-empty" style="width:100%;">读取中…</div></div>
+            </div>
+
+            <div class="card">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+                    <h3 style="margin:0;">节点速览</h3>
+                    <button class="btn-ghost" onclick="showStats()" style="padding:5px 10px;font-size:12px;">播放统计</button>
+                </div>
+                <div class="ov-node-list" id="ovNodes"><div class="ov-empty">读取中…</div></div>
+            </div>
+        </section>
         <div class="card update-card" id="updateCard" style="display:none;">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
                 <h2 style="margin:0;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36M21 3v6h-6"/></svg> 系统更新</h2>
@@ -795,6 +995,7 @@ const I = {
   pencil:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z"/></svg>',
   gear:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 1v4M12 19v4M4.2 4.2l2.8 2.8M17 17l2.8 2.8M1 12h4M19 12h4M4.2 19.8L7 17M17 7l2.8-2.8"/></svg>',
   lines:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 6h18v2H3zM3 11h18v2H3zM3 16h18v2H3z"/></svg>',
+  down:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>',
   box:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8l-9-5-9 5v8l9 5 9-5V8z"/><path d="M3 8l9 5 9-5M12 13v8"/></svg>',
   download:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>',
   upload:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M7 8l5-5 5 5M4 21h16"/></svg>',
@@ -954,6 +1155,7 @@ function enterPanel() {
 }
 
 async function init() {
+  initDemoCompare();
   try {
     const me = await api('/api/me');
     if (me.success && me.role) { role = me.role; enterPanel(); }
@@ -1050,7 +1252,16 @@ function renderRoutes() {
             <div class="target-txt">${ic ? escapeHtml(r.icon) : 'Emby 反代节点'}</div>
           </div>
         </div>
-        <span class="drag-handle" title="拖拽排序">${I.lines}</span>
+        <div class="card-head-actions">
+          <span class="drag-handle" title="拖拽排序">${I.lines}</span>
+          <button class="node-toggle" type="button" onclick="toggleNodeCard(this)" aria-expanded="false" aria-label="展开节点设置" title="展开节点设置">${I.down}</button>
+        </div>
+      </div>
+      <div class="node-brief">
+        <span class="badge" style="${modeColor(r.mode)}">${modeLabel(r.mode)}</span>
+        <span class="badge" style="${r.v6 === 'v6' ? 'background:rgba(0,113,227,.12);color:#0a84ff;' : (r.v6 === 'v4' ? 'background:rgba(255,149,0,.12);color:#ff9500;' : '')}">${r.v6 === 'v6' ? 'IPv6 优先' : (r.v6 === 'v4' ? 'IPv4 优先' : '跟随全局')}</span>
+        <span class="badge" style="${r.cache_img ? 'background:rgba(52,199,89,.12);color:#34c759;' : ''}">${r.cache_img ? '缓存已开' : '缓存关闭'}</span>
+        <span class="badge" style="${r.relay_media !== 'off' ? 'background:rgba(209,248,121,.12);color:var(--primary);' : 'background:rgba(255,149,0,.12);color:#ff9500;'}">${r.relay_media !== 'off' ? '经 VPS 中转' : '客户端直连'}</span>
       </div>
       <div class="info-row">
         <span class="info-label">模式</span>
@@ -1086,6 +1297,15 @@ function renderRoutes() {
   }).join('');
 }
 
+function toggleNodeCard(btn) {
+  const card = btn && btn.closest ? btn.closest('.emby-card') : null;
+  if (!card) return;
+  const expanded = card.classList.toggle('expanded');
+  btn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+  btn.setAttribute('aria-label', expanded ? '收起节点设置' : '展开节点设置');
+  btn.setAttribute('title', expanded ? '收起节点设置' : '展开节点设置');
+}
+
 /* ---- 自动测速：节点列表自动展示延迟 ---- */
 async function pingNode(prefix) {
   const r = routes.find(x => x.prefix === prefix);
@@ -1096,10 +1316,16 @@ async function pingNode(prefix) {
   badge.innerHTML = I.doted + ' 测速中…';
   const results = [];
   for (const t of targets) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 8000);
     try {
-      const d = await api('/api/ping-node?url=' + encodeURIComponent(t));
+      const d = await api('/api/ping-node?url=' + encodeURIComponent(t), { signal: ctl.signal });
       results.push(d.success ? { url: t, latency: d.latency, status: d.status } : { url: t, error: d.error });
-    } catch (e) { results.push({ url: t, error: '请求失败' }); }
+    } catch (e) {
+      results.push({ url: t, error: e && e.name === 'AbortError' ? '超时' : '请求失败' });
+    } finally {
+      clearTimeout(timer);
+    }
   }
   const ok = results.filter(x => x.latency !== undefined);
   if (ok.length > 0) {
@@ -1325,6 +1551,157 @@ async function delSub(pw) {
     await api('/api/subscribers', { method: 'POST', body: JSON.stringify({ action: 'del', password: decodeURIComponent(pw) }) });
     loadSubs();
   } catch (e) { toast(I.warn + ' 删除失败'); }
+}
+
+/* ---- 总览 ---- */
+function fmtUptime(sec) {
+  sec = Math.max(0, Number(sec) || 0);
+  const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
+  if (d > 0) return d + ' 天 ' + h + ' 小时';
+  if (h > 0) return h + ' 小时 ' + m + ' 分';
+  return m + ' 分钟';
+}
+async function loadOverview() {
+  const upd = $('ovUpdated');
+  try {
+    const d = await api('/api/overview');
+    if (!d || !d.success) throw new Error('overview failed');
+    const nodes = d.nodes || [];
+    const trend = d.trend || [];
+    if (upd) upd.textContent = '更新于 ' + new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    if ($('ovVersion')) $('ovVersion').textContent = 'v' + (d.version || '--');
+    const u = d.update || {};
+    if ($('ovUpdateChip')) {
+      const chip = $('ovUpdateChip');
+      if (u.running) { chip.className = 'ov-chip warn'; chip.textContent = '更新中'; }
+      else if (u.available) { chip.className = 'ov-chip warn'; chip.textContent = '有新版本'; }
+      else { chip.className = 'ov-chip good'; chip.textContent = '已是最新'; }
+    }
+    if ($('ovHeroTitle')) $('ovHeroTitle').textContent = u.running ? '正在更新，请稍候' : '服务运行中';
+    if ($('ovHeroSub')) $('ovHeroSub').textContent = nodes.length + ' 个反代节点 · 今日 ' + (d.todayPlay || 0) + ' 次播放 · 缓存 ' + ((d.cache && d.cache.entries) || 0) + ' 条';
+    if ($('ovStatusDot')) $('ovStatusDot').style.background = u.running ? '#ff9500' : '#34c759';
+    const kpis = [
+      ['反代节点', d.totalNodes || 0, nodes.filter(n => n.mode !== 'off').length + ' 个已启用'],
+      ['今日播放', d.todayPlay || 0, d.today || ''],
+      ['缓存条目', (d.cache && d.cache.entries) || 0, '图片/媒体缓存'],
+      ['运行时长', fmtUptime(d.uptime), '面板进程'],
+    ];
+    if ($('ovKpis')) $('ovKpis').innerHTML = kpis.map(k => '<div class="ov-kpi"><span>' + k[0] + '</span><b>' + k[1] + '</b><small>' + escapeHtml(String(k[2])) + '</small></div>').join('');
+    if ($('ovTrend')) {
+      const max = Math.max(1, ...trend.map(x => Number(x.count) || 0));
+      $('ovTrend').innerHTML = trend.length ? trend.map(x => {
+        const c = Number(x.count) || 0;
+        const h = Math.max(4, Math.round(c / max * 62));
+        const label = String(x.date || '').slice(5).replace('-', '/');
+        return '<div class="ov-bar"><b>' + c + '</b><i style="height:' + h + 'px"></i><em>' + escapeHtml(label) + '</em></div>';
+      }).join('') : '<div class="ov-empty" style="width:100%;">暂无播放数据</div>';
+    }
+    if ($('ovNodes')) {
+      const list = nodes.slice().sort((a, b) => (b.todayPlay || 0) - (a.todayPlay || 0)).slice(0, 5);
+      $('ovNodes').innerHTML = list.length ? list.map(n => {
+        const ic = n.icon ? (ICONS_MAP[n.icon] || '') : '';
+        const iconHtml = ic ? '<img src="' + encodeURI(ic) + '" alt="" loading="lazy">' : escapeHtml((n.remark || n.prefix || '?').slice(0, 1).toUpperCase());
+        const net = n.v6 === 'v6' ? 'IPv6 优先' : (n.v6 === 'v4' ? 'IPv4 优先' : '跟随全局');
+        return '<div class="ov-node-row"><div class="ov-node-ic">' + iconHtml + '</div><div class="ov-node-info"><b>/' + escapeHtml(n.prefix) + '</b><span>' + modeLabel(n.mode) + ' · ' + net + (n.target ? ' · ' + escapeHtml(n.target) : '') + '</span></div><div class="ov-node-play">' + (n.todayPlay || 0) + ' 次</div></div>';
+      }).join('') : '<div class="ov-empty">暂无节点，先在下方添加一个反代节点。</div>';
+    }
+  } catch (e) {
+    if (upd) upd.textContent = '读取失败';
+    if ($('ovHeroTitle')) $('ovHeroTitle').textContent = '总览读取失败';
+    if ($('ovHeroSub')) $('ovHeroSub').textContent = '请刷新页面或检查服务状态';
+    if ($('ovStatusDot')) $('ovStatusDot').style.background = '#ff3b30';
+  }
+}
+
+/* ---- 演示卡拖动对比（循环播放，不依赖 RTT/保活） ---- */
+const demoCompareBound = new WeakSet();
+function bindDemoCompare(stageId, handleId, videoId) {
+  const stage = $(stageId), handle = $(handleId), video = $(videoId);
+  if (!stage || !handle || demoCompareBound.has(stage)) return;
+  demoCompareBound.add(stage);
+  const cap = stage.querySelector('.demo-caption');
+  if (cap) stage.appendChild(cap);
+  let split = 72, dragging = false, autoTimer = null, resumeTimer = null;
+  const clamp = v => Math.max(5, Math.min(95, v));
+  const setSplit = v => {
+    split = clamp(v);
+    stage.style.setProperty('--split', split + '%');
+    handle.setAttribute('aria-valuenow', String(Math.round(split)));
+  };
+  const clearTimers = () => {
+    if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; }
+    if (resumeTimer) { clearTimeout(resumeTimer); resumeTimer = null; }
+  };
+  const auto = () => {
+    if (dragging) return;
+    if (autoTimer) clearTimeout(autoTimer);
+    setSplit(72);
+    autoTimer = setTimeout(() => {
+      if (dragging) return;
+      setSplit(27);
+      autoTimer = setTimeout(auto, 4300);
+    }, 950);
+  };
+  const scheduleResume = () => {
+    clearTimers();
+    resumeTimer = setTimeout(auto, 2400);
+  };
+  const pointerSplit = e => {
+    const r = stage.getBoundingClientRect();
+    return ((e.clientX - r.left) / Math.max(1, r.width)) * 100;
+  };
+  const startDrag = e => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    dragging = true;
+    clearTimers();
+    stage.classList.add('dragging');
+    setSplit(pointerSplit(e));
+    try { stage.setPointerCapture(e.pointerId); } catch (_) {}
+    try { video && video.play().catch(() => {}); } catch (_) {}
+    if (e.cancelable) e.preventDefault();
+  };
+  stage.addEventListener('pointerdown', startDrag, { passive: false });
+  window.addEventListener('pointermove', e => {
+    if (!dragging) return;
+    setSplit(pointerSplit(e));
+    if (e.cancelable) e.preventDefault();
+  }, { passive: false });
+  const endDrag = () => {
+    if (!dragging) return;
+    dragging = false;
+    stage.classList.remove('dragging');
+    scheduleResume();
+  };
+  window.addEventListener('pointerup', endDrag);
+  window.addEventListener('pointercancel', endDrag);
+  handle.addEventListener('keydown', e => {
+    let next = split;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') next -= 5;
+    else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') next += 5;
+    else return;
+    e.preventDefault();
+    clearTimers();
+    setSplit(next);
+    scheduleResume();
+  });
+  if (video) {
+    video.loop = true;
+    video.muted = true;
+    video.addEventListener('ended', () => {
+      try { video.currentTime = 0; video.play().catch(() => {}); } catch (_) {}
+    });
+  }
+  setSplit(72);
+  if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    setSplit(50);
+  } else {
+    auto();
+  }
+  try { video && video.play().catch(() => {}); } catch (_) {}
+}
+function initDemoCompare() {
+  bindDemoCompare('lgDemoStage', 'lgDemoHandle', 'lgDemoVideo');
+  bindDemoCompare('ovDemoStage', 'ovDemoHandle', 'ovDemoVideo');
 }
 
 /* ============ 统计 ============ */
@@ -1681,6 +2058,8 @@ async function tgDelAllDone() {
   loadConfig();
   loadSubs();
   loadStats();
+  loadOverview();
+  initDemoCompare();
   updateRTT();
   loadPtState();
   loadIpGuard();

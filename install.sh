@@ -129,20 +129,29 @@ fi
 say "Node.js 正常：$NODE_BIN (v$NODE_MAJOR)"
 
 # ---------- 3. 准备目录与程序文件 ----------
-mkdir -p "$INSTALL_DIR/data"
+mkdir -p "$INSTALL_DIR/data" "$INSTALL_DIR/demo"
 cd "$INSTALL_DIR"
 
-say "正在从 GitHub 拉取最新版 server.js / panel.html / tg-persona.js / updater.js / VERSION ..."
+say "正在从 GitHub 拉取最新版 server.js / panel.html / tg-persona.js / updater.js / VERSION / demo ..."
 curl -fsSL --connect-timeout 10 "$GITHUB_RAW/server.js"     -o server.js.tmp     || true
 curl -fsSL --connect-timeout 10 "$GITHUB_RAW/panel.html"    -o panel.html.tmp    || true
 curl -fsSL --connect-timeout 10 "$GITHUB_RAW/tg-persona.js" -o tg-persona.js.tmp || true
 curl -fsSL --connect-timeout 10 "$GITHUB_RAW/updater.js"    -o updater.js.tmp    || true
 curl -fsSL --connect-timeout 10 "$GITHUB_RAW/VERSION"       -o VERSION.tmp       || true
+curl -fsSL --connect-timeout 10 "$GITHUB_RAW/demo/1.jpg"    -o demo/1.jpg.tmp    || true
+curl -fsSL --connect-timeout 10 "$GITHUB_RAW/demo/2.mp4"    -o demo/2.mp4.tmp    || true
 if [ -s server.js.tmp ] && [ -s panel.html.tmp ] && [ -s updater.js.tmp ] && [ -s VERSION.tmp ]; then
   mv -f server.js.tmp server.js
   mv -f panel.html.tmp panel.html
   mv -f updater.js.tmp updater.js
   mv -f VERSION.tmp VERSION
+  if [ -s demo/1.jpg.tmp ] && [ -s demo/2.mp4.tmp ]; then
+    mv -f demo/1.jpg.tmp demo/1.jpg
+    mv -f demo/2.mp4.tmp demo/2.mp4
+  else
+    rm -f demo/1.jpg.tmp demo/2.mp4.tmp
+    warn "demo 素材拉取失败：面板演示卡可能显示为空，可稍后重跑安装脚本"
+  fi
   if [ -s tg-persona.js.tmp ]; then
     mv -f tg-persona.js.tmp tg-persona.js
     say "已更新到最新版（含 TG Persona 自动化与面板一键更新）"
@@ -152,7 +161,7 @@ if [ -s server.js.tmp ] && [ -s panel.html.tmp ] && [ -s updater.js.tmp ] && [ -
     say "已更新到最新版（配置与节点数据不受影响）"
   fi
 else
-  rm -f server.js.tmp panel.html.tmp tg-persona.js.tmp updater.js.tmp VERSION.tmp
+  rm -f server.js.tmp panel.html.tmp tg-persona.js.tmp updater.js.tmp VERSION.tmp demo/1.jpg.tmp demo/2.mp4.tmp
   if [ -s server.js ] && [ -s panel.html ] && [ -s updater.js ] && [ -s VERSION ]; then
     warn "GitHub 拉取失败，改用本目录已有程序文件（版本可能偏旧）"
   else
@@ -160,7 +169,7 @@ else
   或修改脚本顶部的 GITHUB_RAW 为你的仓库地址"
   fi
 fi
-say "程序文件就绪：$INSTALL_DIR（server.js / panel.html / tg-persona.js / updater.js / VERSION）"
+say "程序文件就绪：$INSTALL_DIR（server.js / panel.html / tg-persona.js / updater.js / VERSION / demo）"
 
 # ---------- 4. 初始化配置（已存在则保留，可用于升级） ----------
 if [ -f data/config.json ]; then

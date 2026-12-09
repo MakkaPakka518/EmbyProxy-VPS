@@ -5,7 +5,7 @@ const path = require('path');
 const os = require('os');
 const { spawnSync } = require('child_process');
 
-const DEFAULT_ALLOW = ['server.js', 'panel.html', 'tg-persona.js', 'updater.js', 'install.sh', 'README.md', 'VERSION'];
+const DEFAULT_ALLOW = ['server.js', 'panel.html', 'tg-persona.js', 'updater.js', 'install.sh', 'README.md', 'VERSION', 'demo/1.jpg', 'demo/2.mp4'];
 const MAX_ARCHIVE = 64 * 1024 * 1024;
 const MAX_EXTRACTED = 256 * 1024 * 1024;
 
@@ -235,7 +235,9 @@ function createUpdater(options) {
         const st = fs.lstatSync(src);
         if (!st.isFile() || st.isSymbolicLink()) throw new Error('本地文件不安全: ' + name);
         existed.add(name);
-        fs.copyFileSync(src, path.join(backupDir, name));
+        const backupPath = path.join(backupDir, name);
+        fs.mkdirSync(path.dirname(backupPath), { recursive: true });
+        fs.copyFileSync(src, backupPath);
       }
 
       save({ phase: '替换文件' });
@@ -246,10 +248,12 @@ function createUpdater(options) {
           if (!fs.existsSync(src)) continue;
           const st = fs.lstatSync(src);
           if (!st.isFile() || st.isSymbolicLink()) throw new Error('更新文件不安全: ' + name);
-          const tmp = path.join(baseDir, '.' + name + '.update-' + process.pid);
+          const dst = path.join(baseDir, name);
+          fs.mkdirSync(path.dirname(dst), { recursive: true });
+          const tmp = path.join(path.dirname(dst), '.' + path.basename(name) + '.update-' + process.pid);
           fs.copyFileSync(src, tmp);
           fs.chmodSync(tmp, name === 'install.sh' ? 0o755 : 0o644);
-          fs.renameSync(tmp, path.join(baseDir, name));
+          fs.renameSync(tmp, dst);
           replaced.push(name);
         }
       } catch (error) {
