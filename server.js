@@ -691,6 +691,13 @@ async function proxyOnce(targetUrlStr, req, mode, realIp, originHost, signal, fo
   headers.set('X-Forwarded-Proto', targetUrl.protocol.replace(':', ''));
   headers.set('X-Forwarded-Host', req.headers.host || '');
 
+  // 先清掉入站的客户端 IP 与 Cloudflare 回源指纹，避免 Emby 直接看到真实客户端 IP；
+  // dual / realip_only 模式会在下面按节点配置重新写入 X-Real-IP / X-Forwarded-For。
+  for (const h of ['x-forwarded-for', 'x-real-ip', 'cf-connecting-ip', 'cf-ipcountry', 'cf-ray',
+    'cf-visitor', 'true-client-ip', 'x-client-ip', 'forwarded', 'via', 'x-originating-ip',
+    'x-forwarded-server', 'client-ip']) headers.delete(h);
+  for (const h of ['cf-worker', 'cdn-loop', 'cf-ew-via', 'cf-request-id', 'x-cf-ray']) headers.delete(h);
+
   if (mode === 'strict' || mode === 'dual') {
     headers.set('Origin', targetUrl.origin);
     headers.set('Referer', targetUrl.origin + '/');
