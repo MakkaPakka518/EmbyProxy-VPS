@@ -73,7 +73,7 @@ function json(res, code, obj, extra) {
     const src = path.join(__dirname, name);
     if (fs.existsSync(src)) fs.copyFileSync(src, path.join(tmp, name));
   }
-  fs.writeFileSync(path.join(tmp, 'VERSION'), '2.3.3\n');
+  fs.writeFileSync(path.join(tmp, 'VERSION'), '2.3.4\n');
   const child = spawn(process.execPath, ['server.js'], {
     cwd: tmp, env: Object.assign({}, process.env, { PORT: String(proxyPort) }), stdio: ['ignore', 'pipe', 'pipe'],
   });
