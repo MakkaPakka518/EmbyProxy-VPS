@@ -15,6 +15,11 @@
         --text-sec: #86868b;
         --border: #d2d2d7;
         --radius-card: 16px;
+        --bg2: #ffffff;
+        --soft: rgba(0,113,227,.08);
+        --danger: #ff3b30;
+        --on-primary: #ffffff;
+        --accent: var(--primary);
     }
 
     body.dark {
@@ -25,6 +30,11 @@
         --text: #f5f5f7;
         --text-sec: #98989d;
         --border: #38383a;
+        --bg2: #2c2c2e;
+        --soft: rgba(10,132,255,.16);
+        --danger: #ff453a;
+        --on-primary: #ffffff;
+        --accent: var(--primary);
     }
 
     * { box-sizing: border-box; touch-action: manipulation; }
@@ -142,6 +152,44 @@
     .sub-item { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); margin-bottom: 8px; }
     .sub-item .sub-pw { font-weight: 600; font-size: 13px; font-family: monospace; }
 
+
+    /* 子用户：自绘多节点选择器 */
+    .su-fold { border-top: 1px dashed var(--border); margin-top: 18px; padding-top: 14px; }
+    .su-fold > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; font-weight: 600; color: var(--text); }
+    .su-fold > summary::-webkit-details-marker { display: none; }
+    .su-fold > summary::after { content: '▾'; color: var(--text-sec); font-size: 12px; transition: transform .2s; }
+    .su-fold[open] > summary::after { transform: rotate(180deg); }
+    .su-fold .su-hint { font-size: 12px; color: var(--text-sec); line-height: 1.7; margin: 8px 0 12px; }
+    .su-fold .su-body { padding-top: 2px; }
+    .su-picker { position: relative; min-width: 0; }
+    .su-trigger { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 7px 11px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg2); cursor: pointer; transition: border-color .2s, box-shadow .2s; }
+    .su-trigger:hover, .su-trigger:focus-visible { border-color: var(--primary); box-shadow: 0 0 0 3px var(--soft); outline: none; }
+    .su-chips { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; min-width: 0; flex: 1; }
+    .su-placeholder { color: var(--text-sec); font-size: 13px; }
+    .su-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 3px 5px 3px 8px; border: 1px solid rgba(0,113,227,.28); border-radius: 7px; background: var(--soft); color: var(--text); font-size: 12px; line-height: 1.45; }
+    .su-chip-main { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .su-chip-x { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--text-sec); font-size: 14px; line-height: 1; cursor: pointer; flex-shrink: 0; }
+    .su-chip-x:hover { background: rgba(255,59,48,.12); color: var(--danger); }
+    .su-chip-more { color: var(--text-sec); font-size: 12px; white-space: nowrap; padding: 3px 4px; }
+    .su-arrow { color: var(--text-sec); font-size: 12px; flex-shrink: 0; transition: transform .2s; }
+    .su-trigger.open .su-arrow { transform: rotate(180deg); }
+    .su-panel { position: absolute; z-index: 40; left: 0; right: 0; top: auto; bottom: calc(100% + 6px); padding: 9px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); box-shadow: 0 16px 40px -20px rgba(0,0,0,.55); }
+    .su-search { width: 100%; margin-bottom: 7px; padding: 9px 10px !important; font-size: 13px !important; }
+    .su-options { max-height: 228px; overflow: auto; display: flex; flex-direction: column; gap: 2px; }
+    .su-opt { display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 8px; cursor: pointer; color: var(--text); font-size: 13px; line-height: 1.35; }
+    .su-opt:hover, .su-opt.on { background: var(--soft); }
+    .su-check { width: 17px; height: 17px; border: 1.5px solid var(--text-sec); border-radius: 5px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 12px; color: transparent; transition: all .15s; }
+    .su-opt.on .su-check { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+    .su-opt-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .su-opt-sub { color: var(--text-sec); font-family: monospace; font-size: 11px; flex-shrink: 0; }
+    .su-empty { padding: 12px 8px; color: var(--text-sec); font-size: 12px; text-align: center; }
+    .su-actions { display: flex; gap: 7px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+    .su-actions button { flex: 1; padding: 7px 8px !important; font-size: 12px !important; border-radius: 8px !important; }
+    .su-list-item { display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); margin-bottom: 8px; }
+    @media (max-width: 420px) {
+        .su-panel { position: fixed; left: 12px; right: 12px; top: auto; bottom: 12px; max-height: min(70vh, 430px); }
+    }
+
     /* 开关 */
     .switch { position: relative; width: 44px; height: 26px; background: var(--border); border-radius: 20px; cursor: pointer; transition: background 0.2s; flex-shrink: 0; }
     .switch.on { background: var(--primary); }
@@ -188,8 +236,8 @@
     .card h3 svg { color: var(--primary); }
 
     /* Modal 通用 */
-    .modal-mask { display: none; position: fixed; inset: 0; z-index: 11000; background: rgba(0,0,0,.5); backdrop-filter: blur(5px); overflow-y: auto; padding: 16px; }
-    .modal-box { max-width: 640px; margin: 8vh auto; background: var(--card); border-radius: 18px; padding: 22px; box-shadow: 0 10px 40px rgba(0,0,0,.2); }
+    .modal-mask { display: none; position: fixed; inset: 0; z-index: 11000; background: rgba(0,0,0,.5); backdrop-filter: blur(5px); overflow-y: auto; padding: 16px; align-items: flex-start; justify-content: center; }
+    .modal-box { flex: 0 0 auto; max-width: 640px; margin: 8vh auto; background: var(--card); border-radius: 18px; padding: 22px; box-shadow: 0 10px 40px rgba(0,0,0,.2); }
     .modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
     .modal-head h2 { margin: 0; font-size: 19px; display: flex; align-items: center; gap: 8px; }
     .modal-close { background: transparent; border: none; cursor: pointer; color: var(--text-sec); display: inline-flex; padding: 4px; }
@@ -881,6 +929,17 @@
                 </select>
                 <div style="font-size:12px;color:var(--text-sec);margin-top:6px;">仅对 http:// 目标生效；指定地址族连接失败时自动回退另一族。</div>
             </div>
+            <div class="row2">
+                <div class="field">
+                    <label>上游 Emby 账号（子用户登录用）</label>
+                    <input type="text" id="rtNodeUser" placeholder="如 admin" autocomplete="off">
+                </div>
+                <div class="field">
+                    <label>上游 Emby 密码</label>
+                    <input type="password" id="rtNodePass" placeholder="上游 Emby 密码" autocomplete="new-password">
+                </div>
+            </div>
+            <div style="font-size:12px;color:var(--text-sec);margin-top:-6px;line-height:1.6;">子用户播放器登录后，代理会用这里配置的上游账号换取 token；不填则子用户无法登录。普通版没有保活，这里只用于子用户代理登录。</div>
             <div class="field">
                 <label>节点图标（可选，内置 TFEL 图标库）</label>
                 <input type="text" id="rtIconSearch" placeholder="搜索图标名称，如 Alpha / Emby / Disney..." oninput="renderIconGrid(this.value)">
@@ -921,6 +980,45 @@
             <button class="btn-ghost" onclick="closeAccount()">取消</button>
             <button class="btn-submit" onclick="savePass()">保存密码</button>
         </div>
+        <details id="subUsersFold" class="su-fold" style="display:none;" ontoggle="if(this.open) loadSubUsers()">
+            <summary>Emby 子用户（独立账号）</summary>
+            <div class="su-body">
+                <div class="su-hint">给朋友创建播放器子账号。播放器用这里的用户名/密码登录，代理会自动换成节点配置的上游 Emby 账号，并按子用户分别记录观看进度、续播和历史；同一用户名可再次创建到其他节点，实现一个账号绑定多节点。<br><b style="color:var(--primary);">前提：节点编辑里已填上游 Emby 账号和密码。</b></div>
+                <div class="field" style="margin-bottom:12px;">
+                    <label>登录用户名</label>
+                    <input id="suUsername" placeholder="如 alice（2-32 位，不能含空格/斜杠）" autocomplete="off">
+                </div>
+                <div class="field" style="margin-bottom:12px;">
+                    <label>显示名称（可选）</label>
+                    <input id="suName" placeholder="播放器里显示的名字" autocomplete="off">
+                </div>
+                <div class="field" style="margin-bottom:12px;">
+                    <label>登录密码</label>
+                    <input id="suPassword" type="password" placeholder="至少 4 位" autocomplete="new-password">
+                </div>
+                <div class="field" style="margin-bottom:12px;">
+                    <label>绑定节点（可多选）</label>
+                    <div id="suNodePicker" class="su-picker">
+                        <div id="suNodeTrigger" class="su-trigger" onclick="toggleSuNodePicker(event)" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleSuNodePicker(event);}">
+                            <div id="suNodeChips" class="su-chips"><span class="su-placeholder">请选择所属节点（可多选）</span></div>
+                            <span class="su-arrow">▾</span>
+                        </div>
+                        <div id="suNodePanel" class="su-panel" style="display:none;">
+                            <input id="suNodeSearch" class="su-search" type="text" placeholder="搜索节点备注或后缀..." oninput="renderSuNodeOptions()">
+                            <div id="suNodeOptions" class="su-options"></div>
+                            <div class="su-actions">
+                                <button type="button" class="btn-ghost" onclick="selectAllSuNodes()">全选当前搜索结果</button>
+                                <button type="button" class="btn-ghost" onclick="clearSuNodes()">清空</button>
+                                <button type="button" class="btn-submit" onclick="closeSuNodePicker()">完成</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div style="font-size:12px;color:var(--text-sec);margin-top:6px;">支持搜索节点备注或后缀；选中多个节点会为同一用户名分别创建一份子用户，登录后各自隔离观看进度。</div>
+                </div>
+                <button class="btn-submit" onclick="addSubUser()" style="width:100%; padding:11px 18px; margin-bottom:14px;">创建子用户</button>
+                <div id="suList"></div>
+            </div>
+        </details>
         <div style="border-top:1px dashed var(--border); margin-top:18px; padding-top:14px;">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
                 <span style="font-size:13px;font-weight:600;color:var(--text);">反代 Token</span>
@@ -1407,6 +1505,8 @@ function openNodeModal(prefix) {
   $('rtSubmitBtn').textContent = '保存部署';
   $('rtRemark').value = '';
   $('rtPrefix').value = '';
+  $('rtNodeUser').value = '';
+  $('rtNodePass').value = '';
   $('rtMode').value = 'off';
   $('rtNetPref').value = 'auto';
   $('rtCache').classList.remove('on');
@@ -1422,7 +1522,10 @@ function openNodeModal(prefix) {
       editingPrefix = prefix;
       $('nodeModalTitle').innerHTML = I.pencil + ' 编辑节点';
       $('rtSubmitBtn').textContent = '保存修改';
+      $('rtRemark').value = r.remark || '';
       $('rtPrefix').value = r.prefix;
+      $('rtNodeUser').value = r.nodeUser || '';
+      $('rtNodePass').value = r.nodePass || '';
       $('rtMode').value = r.mode || 'off';
       $('rtNetPref').value = r.v6 || 'auto';
       $('rtCache').classList.toggle('on', !!r.cache_img);
@@ -1455,12 +1558,15 @@ $('addForm').addEventListener('submit', async (e) => {
   if (!target) return toast(I.warn + ' 请至少填写一条线路地址');
   const mode = $('rtMode').value;
   const v6 = $('rtNetPref').value;
+  const remark = $('rtRemark').value.trim();
+  const nodeUser = $('rtNodeUser').value.trim();
+  const nodePass = $('rtNodePass').value;
   const cache = $('rtCache').classList.contains('on');
   const relayMedia = $('rtRelayMedia').classList.contains('on') ? 'on' : 'off';
   const btn = $('rtSubmitBtn');
   btn.disabled = true; btn.textContent = '保存中…';
   try {
-    await api('/api/routes', { method: 'POST', body: JSON.stringify({ prefix, target, mode, cache_img: cache, relay_media: relayMedia, icon: selectedIcon, v6 }) });
+    await api('/api/routes', { method: 'POST', body: JSON.stringify({ prefix, target, mode, cache_img: cache, relay_media: relayMedia, icon: selectedIcon, v6, remark, nodeUser, nodePass }) });
     toast(I.check + ' 节点已保存');
     closeNodeModal();
     loadRoutes();
@@ -1704,6 +1810,223 @@ function initDemoCompare() {
   bindDemoCompare('ovDemoStage', 'ovDemoHandle', 'ovDemoVideo');
 }
 
+
+/* ============ 子用户（播放器登录） ============ */
+let suSelectedPrefixes = [];
+let suAvailablePrefixes = [];
+
+function suRouteOf(prefix) {
+  return (routes || []).find(r => r && r.prefix === prefix) || null;
+}
+function suPrefixLabel(prefix) {
+  const r = suRouteOf(prefix);
+  const remark = r && r.remark ? String(r.remark).trim() : '';
+  return remark || prefix;
+}
+function suNodeMatches(prefix, q) {
+  if (!q) return true;
+  const r = suRouteOf(prefix);
+  const hay = [prefix, r && r.remark ? r.remark : '', r && r.name ? r.name : ''].join(' ').toLowerCase();
+  return hay.includes(q);
+}
+function suFilteredPrefixes() {
+  const q = (($('suNodeSearch') || {}).value || '').trim().toLowerCase();
+  return suAvailablePrefixes.filter(p => suNodeMatches(p, q));
+}
+function renderSuNodeChips() {
+  const box = $('suNodeChips');
+  if (!box) return;
+  if (!suSelectedPrefixes.length) {
+    box.innerHTML = '<span class="su-placeholder">请选择所属节点（可多选）</span>';
+    return;
+  }
+  const shown = suSelectedPrefixes.slice(0, 3);
+  const rest = suSelectedPrefixes.length - shown.length;
+  box.innerHTML = shown.map(p => {
+    const label = suPrefixLabel(p);
+    const sub = label === p ? '' : '<span class="su-opt-sub">/' + escapeHtml(p) + '</span>';
+    return '<span class="su-chip"><span class="su-chip-main">' + escapeHtml(label) + '</span>' + sub +
+      '<button type="button" class="su-chip-x" data-remove-prefix="' + escapeHtml(p) + '" aria-label="移除 ' + escapeHtml(label) + '">×</button></span>';
+  }).join('') + (rest > 0 ? '<span class="su-chip-more">+' + rest + ' 个节点</span>' : '');
+  box.querySelectorAll('[data-remove-prefix]').forEach(btn => {
+    btn.addEventListener('click', ev => {
+      ev.stopPropagation();
+      toggleSuNode(btn.getAttribute('data-remove-prefix'));
+    });
+  });
+}
+function renderSuNodeOptions() {
+  const box = $('suNodeOptions');
+  if (!box) return;
+  const list = suFilteredPrefixes();
+  if (!suAvailablePrefixes.length) {
+    box.innerHTML = '<div class="su-empty">请先创建节点</div>';
+    return;
+  }
+  if (!list.length) {
+    box.innerHTML = '<div class="su-empty">没有匹配的节点</div>';
+    return;
+  }
+  box.innerHTML = list.map(p => {
+    const on = suSelectedPrefixes.includes(p);
+    const label = suPrefixLabel(p);
+    const sub = label === p ? '' : '<span class="su-opt-sub">/' + escapeHtml(p) + '</span>';
+    return '<div class="su-opt' + (on ? ' on' : '') + '" data-prefix="' + escapeHtml(p) + '" role="option" aria-selected="' + on + '">' +
+      '<span class="su-check">✓</span><span class="su-opt-name">' + escapeHtml(label) + '</span>' + sub + '</div>';
+  }).join('');
+  box.querySelectorAll('.su-opt').forEach(row => {
+    row.addEventListener('click', ev => {
+      ev.stopPropagation();
+      toggleSuNode(row.getAttribute('data-prefix'));
+    });
+  });
+}
+function setSuAvailablePrefixes(prefixes) {
+  const fallback = (routes || []).map(r => r && r.prefix).filter(Boolean);
+  const list = (Array.isArray(prefixes) && prefixes.length ? prefixes : fallback).map(String);
+  suAvailablePrefixes = [...new Set(list)];
+  suSelectedPrefixes = suSelectedPrefixes.filter(p => suAvailablePrefixes.includes(p));
+  renderSuNodeChips();
+  renderSuNodeOptions();
+}
+function toggleSuNode(prefix) {
+  if (!prefix) return;
+  const i = suSelectedPrefixes.indexOf(prefix);
+  if (i >= 0) suSelectedPrefixes.splice(i, 1);
+  else suSelectedPrefixes.push(prefix);
+  renderSuNodeChips();
+  renderSuNodeOptions();
+}
+function positionSuNodePanel() {
+  const panel = $('suNodePanel'), trigger = $('suNodeTrigger');
+  if (!panel || !trigger) return;
+  if (window.innerWidth <= 420) {
+    ['top', 'bottom', 'left', 'right', 'width', 'maxHeight'].forEach(k => { panel.style[k] = ''; });
+    return;
+  }
+  panel.style.top = 'auto';
+  panel.style.bottom = 'calc(100% + 6px)';
+  const r = trigger.getBoundingClientRect();
+  const below = window.innerHeight - r.bottom - 12;
+  if (panel.offsetHeight <= below) {
+    panel.style.top = 'calc(100% + 6px)';
+    panel.style.bottom = 'auto';
+  }
+}
+function toggleSuNodePicker(ev) {
+  if (ev) ev.stopPropagation();
+  const panel = $('suNodePanel'), trigger = $('suNodeTrigger');
+  if (!panel) return;
+  const open = panel.style.display === 'none';
+  panel.style.display = open ? 'block' : 'none';
+  trigger.classList.toggle('open', open);
+  if (open) {
+    renderSuNodeOptions();
+    positionSuNodePanel();
+    setTimeout(() => { const s = $('suNodeSearch'); if (s) s.focus(); }, 30);
+  }
+}
+function closeSuNodePicker() {
+  const panel = $('suNodePanel'), trigger = $('suNodeTrigger');
+  if (panel) panel.style.display = 'none';
+  if (trigger) trigger.classList.remove('open');
+}
+function selectAllSuNodes() {
+  suFilteredPrefixes().forEach(p => { if (!suSelectedPrefixes.includes(p)) suSelectedPrefixes.push(p); });
+  renderSuNodeChips();
+  renderSuNodeOptions();
+}
+function clearSuNodes() {
+  suSelectedPrefixes = [];
+  renderSuNodeChips();
+  renderSuNodeOptions();
+}
+document.addEventListener('click', ev => {
+  const picker = $('suNodePicker');
+  if (picker && !picker.contains(ev.target)) closeSuNodePicker();
+});
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape') closeSuNodePicker(); });
+window.addEventListener('resize', () => { const p = $('suNodePanel'); if (p && p.style.display !== 'none') positionSuNodePanel(); });
+
+async function loadSubUsers() {
+  if (role !== 'admin') {
+    if ($('suList')) $('suList').innerHTML = '<div class="empty">子用户功能仅管理员可用</div>';
+    return;
+  }
+  try {
+    const data = await api('/api/subusers');
+    const list = data.subUsers || [];
+    setSuAvailablePrefixes(data.prefixes || []);
+    $('suList').innerHTML = list.length === 0
+      ? '<div class="empty">暂无子用户</div>'
+      : list.map(u => {
+          const enabled = u.enabled !== false;
+          const name = escapeHtml(u.name || u.username);
+          const uname = escapeHtml(u.username);
+          const id = encodeURIComponent(u.id);
+          return `<div class="su-list-item">
+            <div style="min-width:0; flex:1;">
+              <div style="font-size:13px; font-weight:600; color:var(--text);">${name} <span style="font-family:monospace;font-weight:400;color:var(--text-sec);">@${uname}</span></div>
+              <div style="font-size:12px;color:var(--text-sec);margin-top:3px;">节点 /${escapeHtml(u.prefix)} · ${enabled ? '<span style="color:#34c759;">已启用</span>' : '<span style="color:#ff3b30;">已停用</span>'}${u.lastLogin ? ' · 最近登录 ' + new Date(u.lastLogin).toLocaleString() : ''}</div>
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button class="btn-ghost" style="padding:6px 10px;font-size:12px;" onclick="resetSubUserPass('${id}')">重设密码</button>
+              <button class="btn-ghost" style="padding:6px 10px;font-size:12px;" onclick="toggleSubUser('${id}', ${enabled ? '0' : '1'})">${enabled ? '停用' : '启用'}</button>
+              <button class="btn-del" style="padding:6px 10px;font-size:12px;" onclick="delSubUser('${id}')">${I.trash} 删除</button>
+            </div>
+          </div>`;
+        }).join('');
+  } catch (e) { $('suList').innerHTML = '<div class="empty">加载失败</div>'; }
+}
+
+async function addSubUser() {
+  if (role !== 'admin') return toast(I.warn + ' 仅管理员可操作');
+  const username = $('suUsername').value.trim();
+  const name = $('suName').value.trim();
+  const password = $('suPassword').value;
+  const prefixes = suSelectedPrefixes.slice();
+  if (!username || !password) return toast(I.warn + ' 请填写用户名和密码');
+  if (!prefixes.length) return toast(I.warn + ' 请至少选择一个节点');
+  try {
+    const d = await api('/api/subusers', { method: 'POST', body: JSON.stringify({ action: 'add', username, name, password, prefixes }) });
+    if (!d.success) return toast(I.warn + ' ' + (d.error || '创建失败'));
+    $('suUsername').value = ''; $('suName').value = ''; $('suPassword').value = '';
+    suSelectedPrefixes = []; renderSuNodeChips(); renderSuNodeOptions();
+    const skipped = Array.isArray(d.skipped) ? d.skipped : [];
+    toast(I.check + ' 子用户已创建 ' + (d.created ? d.created.length : 0) + ' 个节点' + (skipped.length ? '，跳过 ' + skipped.length + ' 个' : ''));
+    loadSubUsers();
+  } catch (e) { toast(I.warn + ' ' + (e.message || '创建失败')); }
+}
+
+async function delSubUser(id) {
+  if (!confirm('删除该子用户？已登录的设备会被拒绝，他的本地观看记录也会一并删除。')) return;
+  try {
+    const d = await api('/api/subusers', { method: 'POST', body: JSON.stringify({ action: 'del', id: decodeURIComponent(id) }) });
+    if (!d.success) return toast(I.warn + ' ' + (d.error || '删除失败'));
+    toast(I.check + ' 子用户已删除' + (d.removedHistory ? '，清理 ' + d.removedHistory + ' 条记录' : ''));
+    loadSubUsers();
+  } catch (e) { toast(I.warn + ' ' + (e.message || '删除失败')); }
+}
+
+async function toggleSubUser(id, enabled) {
+  try {
+    const d = await api('/api/subusers', { method: 'POST', body: JSON.stringify({ action: 'update', id: decodeURIComponent(id), enabled: !!enabled }) });
+    if (!d.success) return toast(I.warn + ' ' + (d.error || '操作失败'));
+    loadSubUsers();
+  } catch (e) { toast(I.warn + ' ' + (e.message || '操作失败')); }
+}
+
+async function resetSubUserPass(id) {
+  const password = prompt('输入新密码（至少 4 位）');
+  if (!password) return;
+  try {
+    const d = await api('/api/subusers', { method: 'POST', body: JSON.stringify({ action: 'update', id: decodeURIComponent(id), password }) });
+    if (!d.success) return toast(I.warn + ' ' + (d.error || '修改失败'));
+    toast(I.check + ' 密码已重设');
+    loadSubUsers();
+  } catch (e) { toast(I.warn + ' ' + (e.message || '修改失败')); }
+}
+
 /* ============ 统计 ============ */
 let trendChart = null, nodeChart = null;
 
@@ -1768,12 +2091,18 @@ function showStats() { loadStats(); document.getElementById('statsGrid').scrollI
 function openAccount() {
   if (role) $('accRole').textContent = '当前角色：' + (role === 'admin' ? '管理员' : '订阅者');
   $('accountModal').style.display = 'flex';
+  const fold = $('subUsersFold');
+  if (fold) {
+    fold.style.display = role === 'admin' ? '' : 'none';
+    if (role === 'admin' && fold.open) loadSubUsers();
+  }
   loadPtState();
   loadPtHits();
 }
 function closeAccount() {
   $('accountModal').style.display = 'none';
   $('newPass').value = '';
+  closeSuNodePicker();
 }
 async function savePass() {
   if (role !== 'admin') return toast(I.warn + ' 仅管理员可修改密码');

@@ -13,15 +13,17 @@ const tls = require('tls');
 const fs = require('fs');
 const path = require('path');
 const dns = require('dns');
+const nodeCrypto = require('crypto');
 const { spawnSync } = require('child_process');
 
-// VERSION: 2.3.3（同步总览页、登录演示、节点卡折叠与测速超时；不包含保活、下载与伪装功能）
+// VERSION: 2.3.3（新增 Emby 子用户、上游 Emby 账号与按子用户隔离观看进度；不包含保活、下载与伪装功能）
 // 2.3.2（候选回退增强：404/5xx 之外，200 登录页、HTML 错误页、空响应、媒体 JSON 错误也切下一候选；按 target+UA+媒体/API 记住成功候选并优先复用；保留 2.3.1 的 /emby 去重与回退、媒体 302 中转）
 const PORT = parseInt(process.env.PORT || '3333', 10);
 const DATA_DIR = path.join(__dirname, 'data');
 const CONFIG_FILE = path.join(DATA_DIR, 'config.json');
 const ROUTES_FILE = path.join(DATA_DIR, 'routes.json');
 const STATS_FILE = path.join(DATA_DIR, 'stats.json');
+const SUBWATCH_FILE = path.join(DATA_DIR, 'subwatch.json');
 const DEMO_DIR = path.join(__dirname, 'demo');
 const PANEL_FILE = path.join(__dirname, 'panel.html');
 const VERSION_FILE = path.join(__dirname, 'VERSION');
@@ -45,10 +47,12 @@ function ensureData() {
       networkPreference: 'auto',
       ipguard: { mode: 'off', ips: [], countries: [], redirect: '' },
       ipguardTrusted: [],
+      subUsers: [],
     }, null, 2));
   }
   if (!fs.existsSync(ROUTES_FILE)) fs.writeFileSync(ROUTES_FILE, JSON.stringify([], null, 2));
   if (!fs.existsSync(STATS_FILE)) fs.writeFileSync(STATS_FILE, JSON.stringify({}, null, 2));
+  if (!fs.existsSync(SUBWATCH_FILE)) fs.writeFileSync(SUBWATCH_FILE, JSON.stringify([], null, 2));
 }
 
 function loadJSON(file, fallback) {
@@ -67,10 +71,871 @@ let routes = loadJSON(ROUTES_FILE, []);
 let stats = loadJSON(STATS_FILE, {});
 if (!config.ipguard || typeof config.ipguard !== 'object') config.ipguard = { mode: 'off', ips: [], countries: [], redirect: '' };
 if (!Array.isArray(config.ipguardTrusted)) config.ipguardTrusted = [];
+if (!Array.isArray(config.subUsers)) config.subUsers = [];
 
 const persistConfig = () => saveJSON(CONFIG_FILE, config);
 const persistRoutes = () => saveJSON(ROUTES_FILE, routes);
 const persistStats = () => saveJSON(STATS_FILE, stats);
+
+/* ==========================================================
+ * Emby 子用户（播放器登录）与观看隔离（JSON 存储，兼容 Node 18）
+ * 子用户名/密码保存在 config.subUsers；播放器登录后拿到虚拟 token，
+ * 代理把虚拟 token 换成节点配置的上游 Emby 账号 token。
+ * 观看进度/已看/续播按子用户分别记录在 data/subwatch.json。
+ * ========================================================== */
+let subWatch = [];
+let subWatchTimer = null;
+
+function compactSubWatch(list) {
+  if (!Array.isArray(list)) return [];
+  const now = Date.now();
+  const map = new Map();
+  for (const rec of list) {
+    if (!rec || !rec.prefix || !rec.group || !rec.itemId) continue;
+    const ts = Number(rec.ts) || 0;
+    if (ts && now - ts > 180 * 86400000) continue;
+    const key = rec.prefix + '\u0000' + rec.group + '\u0000' + rec.itemId;
+    const prev = map.get(key);
+    if (!prev || (Number(rec.ts) || 0) >= (Number(prev.ts) || 0)) map.set(key, rec);
+  }
+  return Array.from(map.values()).sort((a, b) => (Number(a.ts) || 0) - (Number(b.ts) || 0)).slice(-5000);
+}
+function initSubWatchStore() {
+  subWatch = compactSubWatch(loadJSON(SUBWATCH_FILE, []));
+}
+function flushSubWatch() {
+  if (subWatchTimer) { clearTimeout(subWatchTimer); subWatchTimer = null; }
+  saveJSON(SUBWATCH_FILE, subWatch);
+}
+function persistSubWatch(rec) {
+  if (rec) {
+    const i = subWatch.findIndex(h => h.prefix === rec.prefix && h.group === rec.group && h.itemId === rec.itemId);
+    if (i >= 0) subWatch[i] = rec; else subWatch.push(rec);
+    if (subWatch.length > 5000) subWatch = compactSubWatch(subWatch);
+  }
+  if (subWatchTimer) clearTimeout(subWatchTimer);
+  subWatchTimer = setTimeout(flushSubWatch, 600);
+  if (subWatchTimer.unref) subWatchTimer.unref();
+}
+function deleteSubWatchByGroup(prefix, group) {
+  const before = subWatch.length;
+  subWatch = subWatch.filter(h => !(h.prefix === prefix && h.group === group));
+  if (before !== subWatch.length) persistSubWatch(null);
+  return before - subWatch.length;
+}
+function deleteSubWatchByPrefix(prefix) {
+  const before = subWatch.length;
+  subWatch = subWatch.filter(h => h.prefix !== prefix);
+  if (before !== subWatch.length) persistSubWatch(null);
+  return before - subWatch.length;
+}
+process.once('exit', () => { try { flushSubWatch(); } catch (_) {} });
+initSubWatchStore();
+
+function fmtPos(ticks) {
+  const sec = Math.max(0, Math.floor(parseInt(ticks, 10) || 0) / 10000000);
+  const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = Math.floor(sec % 60);
+  return (h > 0 ? String(h).padStart(2, '0') + ':' : '') + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+}
+function posSecToTicks(secStr) {
+  const p = String(secStr || '').split(':').map(x => parseInt(x, 10) || 0);
+  let sec = 0;
+  for (const n of p) sec = sec * 60 + n;
+  return sec * 10000000;
+}
+function recordWatch(prefix, group, kind, itemId, title, positionTicks, extra) {
+  const ext = extra || {};
+  if (!prefix || !group || !itemId) return;
+  let rec = subWatch.find(h => h.prefix === prefix && h.group === group && h.itemId === itemId);
+  const isNew = !rec;
+  if (!rec) {
+    rec = {
+      t: nowStr(), ts: Date.now(), prefix, group, kind: 'progress', itemId, title: title || '',
+      positionSec: '00:00', positionTicks: 0, runtimeTicks: 0, played: false,
+      seriesId: '', seasonId: '', seriesName: '', type: '', indexNumber: null, parentIndexNumber: null,
+    };
+    subWatch.push(rec);
+  }
+  const now = Date.now();
+  rec.t = nowStr();
+  rec.ts = now;
+  rec.kind = kind === 'play' ? 'playing' : (kind || 'progress');
+  if (title) rec.title = String(title).slice(0, 300);
+  // 开始播放只标记状态，不把已有的续播位置抹成 0；真正进度由 Progress 覆盖。
+  if (!(kind === 'play' && !isNew)) {
+    rec.positionTicks = parseInt(positionTicks, 10) || 0;
+    rec.positionSec = fmtPos(rec.positionTicks);
+  }
+  if (ext.runtimeTicks !== undefined) rec.runtimeTicks = parseInt(ext.runtimeTicks, 10) || 0;
+  if (ext.played !== undefined) rec.played = !!ext.played;
+  else if (kind === 'playing' || kind === 'progress' || kind === 'stop') rec.played = false;
+  if (ext.seriesId !== undefined) rec.seriesId = String(ext.seriesId || '');
+  if (ext.seasonId !== undefined) rec.seasonId = String(ext.seasonId || '');
+  if (ext.seriesName !== undefined) rec.seriesName = String(ext.seriesName || '');
+  if (ext.type !== undefined) rec.type = String(ext.type || '');
+  if (ext.indexNumber !== undefined) rec.indexNumber = Number.isFinite(parseInt(ext.indexNumber, 10)) ? parseInt(ext.indexNumber, 10) : null;
+  if (ext.parentIndexNumber !== undefined) rec.parentIndexNumber = Number.isFinite(parseInt(ext.parentIndexNumber, 10)) ? parseInt(ext.parentIndexNumber, 10) : null;
+  persistSubWatch(rec);
+}
+function getLocalProgress(prefix, group, itemId) {
+  if (!itemId) return null;
+  for (let i = subWatch.length - 1; i >= 0; i--) {
+    const h = subWatch[i];
+    if (h.prefix === prefix && h.group === group && h.itemId === itemId) {
+      if (h.kind === 'play') continue;
+      return h;
+    }
+  }
+  return null;
+}
+function overlayUserDataObj(ud, prog) {
+  if (!ud || typeof ud !== 'object') return;
+  if (!prog) {
+    // 本地无记录 → 清空上游共享账号进度，防串组
+    ud.PlaybackPositionTicks = 0;
+    ud.Played = false;
+    ud.IsFavorite = false;
+    ud.PlayedPercentage = 0;
+    ud.PlayCount = 0;
+    ud.LastPlayedDate = null;
+    ud.UnplayedItemCount = 0;
+    if ('ResumePositionTicks' in ud) ud.ResumePositionTicks = 0;
+    return;
+  }
+  const ticks = parseInt(prog.positionTicks, 10) || posSecToTicks(prog.positionSec);
+  const runtime = parseInt(prog.runtimeTicks, 10) || 0;
+  const played = !!prog.played;
+  const pos = played ? 0 : ticks;
+  ud.PlaybackPositionTicks = pos;
+  ud.Played = played;
+  ud.IsFavorite = false;
+  ud.PlayCount = 0;
+  ud.LastPlayedDate = null;
+  ud.UnplayedItemCount = 0;
+  if ('ResumePositionTicks' in ud) ud.ResumePositionTicks = pos;
+  ud.PlayedPercentage = played ? 100 : (runtime > 0 ? Math.min(100, Math.round((pos / runtime) * 100)) : 0);
+}
+function overlayWatchUserData(text, prefix, group) {
+  let obj;
+  try { obj = JSON.parse(text); } catch (e) { return text; }
+  const applyTo = (item) => {
+    if (item && typeof item === 'object' && item.UserData && typeof item.UserData === 'object') {
+      overlayUserDataObj(item.UserData, getLocalProgress(prefix, group, String(item.Id || '')));
+    }
+  };
+  if (Array.isArray(obj)) obj.forEach(applyTo);
+  else if (Array.isArray(obj.Items)) obj.Items.forEach(applyTo);
+  else if (obj.UserData && typeof obj.UserData === 'object') {
+    if (obj.Id) applyTo(obj);
+    else overlayUserDataObj(obj.UserData, getLocalProgress(prefix, group, String(obj.ItemId || '')));
+  } else if (obj && typeof obj === 'object' && 'PlaybackPositionTicks' in obj) {
+    overlayUserDataObj(obj, getLocalProgress(prefix, group, String(obj.ItemId || '')));
+  }
+  return JSON.stringify(obj);
+}
+
+const LIST_META_FIELDS = [
+  'RunTimeTicks', 'SeriesInfo', 'PrimaryImageAspectRatio', 'ImageTags',
+  'ParentId', 'IndexNumber', 'ParentIndexNumber', 'SeriesId', 'SeasonId',
+  'SeriesName', 'SeasonName', 'Type', 'IsFolder', 'MediaSources',
+  'MediaStreams', 'Overview', 'Genres', 'ProductionYear', 'OfficialRating',
+  'CommunityRating', 'Path', 'Container'
+].join(',');
+const listMetaCache = new Map();
+const listEpisodesCache = new Map();
+const LIST_META_TTL = 5 * 60 * 1000;
+const LIST_EPISODES_TTL = 2 * 60 * 1000;
+
+function listPath(pathname) {
+  return String(pathname || '').replace(/^\/emby(?=\/|$)/i, '').replace(/\/+$/, '');
+}
+function recordTicks(h) {
+  const n = parseInt(h && h.positionTicks, 10);
+  return Number.isFinite(n) && n > 0 ? n : posSecToTicks(h && h.positionSec);
+}
+function recordTimestamp(h) {
+  if (h && Number.isFinite(Number(h.ts)) && Number(h.ts) > 0) return Number(h.ts);
+  const t = Date.parse(String((h && h.t) || '').replace(' ', 'T'));
+  return Number.isFinite(t) ? t : 0;
+}
+function latestLocalRecords(prefix, group) {
+  const map = new Map();
+  for (const h of subWatch) {
+    if (!h || h.prefix !== prefix || h.group !== group || !h.itemId) continue;
+    if (h.kind === 'play') continue;
+    const prev = map.get(h.itemId);
+    if (!prev || recordTimestamp(h) >= recordTimestamp(prev)) map.set(h.itemId, h);
+  }
+  return Array.from(map.values());
+}
+function listMetaKey(prefix, id) { return String(prefix || '') + '|' + String(id || ''); }
+function getCachedListItem(prefix, id) {
+  const c = listMetaCache.get(listMetaKey(prefix, id));
+  if (!c || Date.now() - c.ts > LIST_META_TTL) return null;
+  return JSON.parse(JSON.stringify(c.item));
+}
+function cacheListItem(prefix, item) {
+  if (!item || !item.Id) return;
+  try { listMetaCache.set(listMetaKey(prefix, item.Id), { ts: Date.now(), item: JSON.parse(JSON.stringify(item)) }); } catch (e) {}
+}
+function updateWatchMeta(prefix, group, itemId, meta) {
+  if (!prefix || !group || !itemId || !meta) return;
+  for (let i = subWatch.length - 1; i >= 0; i--) {
+    const h = subWatch[i];
+    if (h.prefix !== prefix || h.group !== group || h.itemId !== itemId) continue;
+    let changed = false;
+    const assign = (key, val) => {
+      if (val === undefined || val === null || val === '') return;
+      if (h[key] !== val) { h[key] = val; changed = true; }
+    };
+    assign('seriesId', meta.seriesId ? String(meta.seriesId) : '');
+    assign('seasonId', meta.seasonId ? String(meta.seasonId) : '');
+    assign('seriesName', meta.seriesName ? String(meta.seriesName) : '');
+    assign('type', meta.type ? String(meta.type) : '');
+    if (Number.isFinite(parseInt(meta.indexNumber, 10))) assign('indexNumber', parseInt(meta.indexNumber, 10));
+    if (Number.isFinite(parseInt(meta.parentIndexNumber, 10))) assign('parentIndexNumber', parseInt(meta.parentIndexNumber, 10));
+    if (changed) persistSubWatch(h);
+    return;
+  }
+}
+function genDeviceId() {
+  if (!genDeviceId._id) genDeviceId._id = nodeCrypto.randomBytes(8).toString('hex');
+  return genDeviceId._id;
+}
+function kaAuthHeader(prof) {
+  const p = prof || {};
+  const q = (v) => String(v == null ? '' : v).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  return {
+    'X-Emby-Authorization': `MediaBrowser Client="${q(p.client || 'VPSProxy')}", Device="${q(p.device || 'Server')}", DeviceId="${q(p.deviceId || genDeviceId())}", Version="${q(p.version || APP_VERSION)}"`,
+  };
+}
+function listApiHeaders(token) {
+  const prof = { client: 'VPSProxy', version: APP_VERSION, device: 'Server', deviceId: genDeviceId() };
+  return Object.assign(kaAuthHeader(prof), {
+    'X-Emby-Token': token,
+    'X-MediaBrowser-Token': token,
+    'User-Agent': 'VPSProxy/' + APP_VERSION,
+  });
+}
+async function fetchJsonWithTimeout(url, opts, ms) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms || 20000);
+  try {
+    const r = await fetch(url, Object.assign({}, opts, { signal: controller.signal }));
+    const text = await r.text();
+    let data = null;
+    try { data = JSON.parse(text); } catch (e) {}
+    return { status: r.status, ok: r.ok, data, text, headers: r.headers };
+  } finally { clearTimeout(timer); }
+}
+function embyApiUrl(target, apiPath) {
+  const base = String(target || '').split(',')[0].trim().replace(/\/+$/, '');
+  let pathname = '';
+  try { pathname = new URL(base).pathname.replace(/\/+$/, ''); } catch (e) {}
+  return /\/emby$/i.test(pathname) ? base + apiPath : base + '/emby' + apiPath;
+}
+async function listUpstreamGet(route, apiPath, token) {
+  const target = String((route && route.target) || '').split(',')[0].trim();
+  if (!target) throw new Error('节点未配置上游地址');
+  const r = await fetchJsonWithTimeout(embyApiUrl(target, apiPath), { headers: listApiHeaders(token) }, 15000);
+  if (!r.ok) throw new Error('上游接口 HTTP ' + r.status);
+  return r.data;
+}
+async function fetchItemsByIds(route, account, ids) {
+  const unique = Array.from(new Set((ids || []).map(String).filter(Boolean)));
+  const out = new Map();
+  const need = [];
+  for (const id of unique) {
+    const cached = getCachedListItem(route.prefix, id);
+    if (cached) out.set(id, cached);
+    else need.push(id);
+  }
+  for (let i = 0; i < need.length; i += 40) {
+    const chunk = need.slice(i, i + 40);
+    const params = new URLSearchParams({
+      Ids: chunk.join(','), Fields: LIST_META_FIELDS,
+      EnableImageTypes: 'Primary,Backdrop,Thumb', ImageTypeLimit: '3', Limit: String(chunk.length),
+    });
+    let data;
+    try {
+      data = await listUpstreamGet(route, `/Users/${encodeURIComponent(account.userId)}/Items?${params}`, account.token);
+    } catch (e) {
+      console.error('[虚拟列表] 批量取条目失败:', e.message);
+      continue;
+    }
+    for (const item of (data && Array.isArray(data.Items) ? data.Items : [])) {
+      if (!item || !item.Id) continue;
+      cacheListItem(route.prefix, item);
+      out.set(String(item.Id), item);
+    }
+  }
+  return out;
+}
+function applyItemMetaToRecord(rec, item) {
+  if (!rec || !item) return;
+  rec.seriesId = item.SeriesId ? String(item.SeriesId) : (rec.seriesId || '');
+  rec.seasonId = item.SeasonId ? String(item.SeasonId) : (rec.seasonId || '');
+  rec.seriesName = item.SeriesName ? String(item.SeriesName) : (rec.seriesName || '');
+  rec.type = item.Type ? String(item.Type) : (rec.type || '');
+  if (Number.isFinite(parseInt(item.IndexNumber, 10))) rec.indexNumber = parseInt(item.IndexNumber, 10);
+  if (Number.isFinite(parseInt(item.ParentIndexNumber, 10))) rec.parentIndexNumber = parseInt(item.ParentIndexNumber, 10);
+}
+async function ensureRecordMeta(route, account, records) {
+  const ids = records.map(r => r.itemId).filter(Boolean);
+  const meta = await fetchItemsByIds(route, account, ids);
+  for (const rec of records) {
+    const item = meta.get(String(rec.itemId));
+    if (!item) continue;
+    const before = JSON.stringify([rec.seriesId, rec.seasonId, rec.type, rec.indexNumber, rec.parentIndexNumber]);
+    applyItemMetaToRecord(rec, item);
+    if (before !== JSON.stringify([rec.seriesId, rec.seasonId, rec.type, rec.indexNumber, rec.parentIndexNumber])) persistSubWatch(rec);
+  }
+  return meta;
+}
+function localPlayedIds(prefix, group) {
+  const set = new Set();
+  for (const h of subWatch) {
+    if (h && h.prefix === prefix && h.group === group && h.itemId && h.played) set.add(String(h.itemId));
+  }
+  return set;
+}
+async function fetchSeriesEpisodes(route, account, seriesId) {
+  const key = listMetaKey(route.prefix, 'series:' + seriesId);
+  const cached = listEpisodesCache.get(key);
+  if (cached && Date.now() - cached.ts < LIST_EPISODES_TTL) return cached.items.map(x => JSON.parse(JSON.stringify(x)));
+  const params = new URLSearchParams({
+    UserId: account.userId, Limit: '500', Fields: LIST_META_FIELDS,
+    SortBy: 'ParentIndexNumber,IndexNumber', SortOrder: 'Ascending',
+  });
+  const data = await listUpstreamGet(route, `/Shows/${encodeURIComponent(seriesId)}/Episodes?${params}`, account.token);
+  const items = (data && Array.isArray(data.Items) ? data.Items : []);
+  listEpisodesCache.set(key, { ts: Date.now(), items: items.map(x => JSON.parse(JSON.stringify(x))) });
+  return items;
+}
+function episodeRank(item) {
+  const season = parseInt(item && item.ParentIndexNumber, 10) || 0;
+  const ep = parseInt(item && item.IndexNumber, 10) || 0;
+  return season * 100000 + ep;
+}
+function findNextEpisode(episodes, lastRec, playedIds) {
+  const list = (episodes || []).filter(e => e && e.Id).slice().sort((a, b) => episodeRank(a) - episodeRank(b));
+  const lastSeason = parseInt(lastRec && lastRec.parentIndexNumber, 10) || 0;
+  const lastEpisode = parseInt(lastRec && lastRec.indexNumber, 10) || 0;
+  let idx = list.findIndex(e => String(e.Id) === String(lastRec && lastRec.itemId));
+  if (idx >= 0) idx += 1;
+  else {
+    idx = list.findIndex(e => {
+      const s = parseInt(e.ParentIndexNumber, 10) || 0;
+      const n = parseInt(e.IndexNumber, 10) || 0;
+      return s > lastSeason || (s === lastSeason && n > lastEpisode);
+    });
+  }
+  for (; idx >= 0 && idx < list.length; idx++) {
+    const ep = list[idx];
+    if (!playedIds.has(String(ep.Id))) return ep;
+  }
+  return null;
+}
+function queryInt(url, name, fallback, max) {
+  const n = parseInt(url.searchParams.get(name), 10);
+  if (!Number.isFinite(n) || n < 0) return fallback;
+  return Math.min(n, max || 1000);
+}
+function listItemForClient(item, rec) {
+  const copy = JSON.parse(JSON.stringify(item));
+  copy.UserData = copy.UserData && typeof copy.UserData === 'object' ? copy.UserData : {};
+  overlayUserDataObj(copy.UserData, rec || null);
+  if (rec && rec.runtimeTicks && !copy.RunTimeTicks) copy.RunTimeTicks = parseInt(rec.runtimeTicks, 10) || 0;
+  return copy;
+}
+async function buildLocalResume(route, account, prefix, group, url) {
+  const records = latestLocalRecords(prefix, group)
+    .filter(r => String(r.itemId || '') && !r.played && recordTicks(r) > 0)
+    .sort((a, b) => recordTimestamp(b) - recordTimestamp(a));
+  const start = queryInt(url, 'StartIndex', 0, 100000);
+  const limit = queryInt(url, 'Limit', 12, 200);
+  const allMeta = records.length > 0 && records.length <= 300 ? await ensureRecordMeta(route, account, records) : null;
+  const seriesKeyOf = (rec, item) => {
+    const sid = rec.seriesId || (item && item.SeriesId);
+    return sid ? 's:' + String(sid) : 'i:' + String(rec.itemId);
+  };
+  const totalKeys = new Set();
+  for (const rec of records) totalKeys.add(seriesKeyOf(rec, allMeta ? allMeta.get(String(rec.itemId)) : null));
+  const scanEnd = Math.min(records.length, start + Math.max(limit * 4, 60));
+  const candidates = records.slice(start, scanEnd);
+  const meta = allMeta || await ensureRecordMeta(route, account, candidates);
+  const items = [];
+  const seenSeries = new Set();
+  for (const rec of candidates) {
+    const item = meta.get(String(rec.itemId));
+    if (!item) continue;
+    const key = seriesKeyOf(rec, item);
+    if (seenSeries.has(key)) continue;
+    seenSeries.add(key);
+    items.push(listItemForClient(item, rec));
+    if (items.length >= limit) break;
+  }
+  return { Items: items, TotalRecordCount: totalKeys.size, StartIndex: start };
+}
+async function buildLocalPlayed(route, account, prefix, group, url) {
+  const records = latestLocalRecords(prefix, group)
+    .filter(r => String(r.itemId || '') && r.played)
+    .sort((a, b) => recordTimestamp(b) - recordTimestamp(a));
+  const start = queryInt(url, 'StartIndex', 0, 100000);
+  const limit = queryInt(url, 'Limit', 12, 200);
+  const page = records.slice(start, start + limit);
+  const meta = await ensureRecordMeta(route, account, page);
+  const items = [];
+  for (const rec of page) {
+    const item = meta.get(String(rec.itemId));
+    if (!item) continue;
+    items.push(listItemForClient(item, rec));
+  }
+  return { Items: items, TotalRecordCount: records.length, StartIndex: start };
+}
+async function buildLocalNextUp(route, account, prefix, group, url) {
+  const allRecords = latestLocalRecords(prefix, group)
+    .filter(r => String(r.itemId || '') && (recordTicks(r) > 0 || r.played));
+  const meta = await ensureRecordMeta(route, account, allRecords);
+  const bySeries = new Map();
+  for (const rec of allRecords) {
+    const item = meta.get(String(rec.itemId));
+    if (!item) continue;
+    const seriesId = String(rec.seriesId || item.SeriesId || '');
+    if (!seriesId) continue;
+    const season = parseInt(rec.parentIndexNumber, 10) || parseInt(item.ParentIndexNumber, 10) || 0;
+    const ep = parseInt(rec.indexNumber, 10) || parseInt(item.IndexNumber, 10) || 0;
+    const rank = season * 100000 + ep;
+    const time = recordTimestamp(rec);
+    const prev = bySeries.get(seriesId);
+    if (!prev || rank > prev.rank || (rank === prev.rank && time > prev.time)) {
+      bySeries.set(seriesId, { seriesId, rec, rank, time });
+    }
+  }
+  const filterSeries = String(url.searchParams.get('SeriesId') || '').trim();
+  let seriesList = Array.from(bySeries.values()).sort((a, b) => b.time - a.time);
+  if (filterSeries) seriesList = seriesList.filter(x => x.seriesId === filterSeries);
+  const start = queryInt(url, 'StartIndex', 0, 100000);
+  const limit = queryInt(url, 'Limit', 12, 200);
+  const playedIds = localPlayedIds(prefix, group);
+  const results = [];
+  for (const entry of seriesList) {
+    let episodes;
+    try { episodes = await fetchSeriesEpisodes(route, account, entry.seriesId); }
+    catch (e) { console.error('[虚拟列表] 取剧集失败:', entry.seriesId, e.message); continue; }
+    const next = findNextEpisode(episodes, entry.rec, playedIds);
+    if (!next) continue;
+    results.push(listItemForClient(next, null));
+  }
+  return { Items: results.slice(start, start + limit), TotalRecordCount: results.length, StartIndex: start };
+}
+function setLocalPlayed(prefix, group, itemId, played) {
+  if (!prefix || !group || !itemId) return;
+  let hit = null;
+  for (let i = subWatch.length - 1; i >= 0; i--) {
+    const h = subWatch[i];
+    if (h.prefix === prefix && h.group === group && h.itemId === itemId) { hit = h; break; }
+  }
+  const now = Date.now();
+  if (!hit) {
+    hit = {
+      t: nowStr(), ts: now, prefix, group, kind: played ? 'played' : 'progress', itemId, title: '',
+      positionSec: '00:00', positionTicks: 0, runtimeTicks: 0, played: !!played,
+      seriesId: '', seasonId: '', seriesName: '', type: '', indexNumber: null, parentIndexNumber: null,
+    };
+    subWatch.push(hit);
+  } else {
+    hit.played = !!played;
+    hit.positionTicks = 0;
+    hit.positionSec = '00:00';
+    hit.kind = played ? 'played' : 'progress';
+    hit.ts = now; hit.t = nowStr();
+  }
+  persistSubWatch(hit);
+}
+function detectPlayedAction(remainingPath, method) {
+  const p = listPath(remainingPath);
+  const m = p.match(/^\/Users\/[^/]+\/PlayedItems\/([^/]+)$/i);
+  if (!m) return null;
+  const verb = String(method || '').toUpperCase();
+  if (verb !== 'POST' && verb !== 'DELETE') return null;
+  return { itemId: decodeURIComponent(m[1]), played: verb === 'POST' };
+}
+async function handleLocalPlayedAction(req, res, ctx) {
+  const action = detectPlayedAction(ctx.remainingPath, req.method);
+  if (!action) return false;
+  setLocalPlayed(ctx.prefix, ctx.group, action.itemId, action.played);
+  sendVirtualListJSON(res, 200, {
+    Played: action.played, PlaybackPositionTicks: 0, PlayedPercentage: action.played ? 100 : 0,
+    PlayCount: 0, IsFavorite: false, UnplayedItemCount: 0,
+  });
+  return true;
+}
+function detectLocalListKind(remainingPath, url) {
+  const p = listPath(remainingPath);
+  if (/^\/Users\/[^/]+\/Items\/Resume$/i.test(p)) return 'resume';
+  if (/^\/Shows\/NextUp$/i.test(p)) return 'nextup';
+  if (/^\/Users\/[^/]+\/Items$/i.test(p)) {
+    const filters = String(url.searchParams.get('Filters') || '').toLowerCase().split(',').map(x => x.trim());
+    if (filters.includes('isresumable')) return 'resume';
+    if (filters.includes('isplayed')) return 'played';
+  }
+  return '';
+}
+function sendVirtualListJSON(res, code, obj) {
+  const body = JSON.stringify(obj);
+  res.writeHead(code, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(body),
+    'Cache-Control': 'no-store',
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Headers': '*',
+  });
+  res.end(body);
+}
+async function handleLocalVirtualList(req, res, ctx) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return false;
+  let url;
+  try { url = new URL(req.url, 'http://localhost'); } catch (e) { return false; }
+  const kind = detectLocalListKind(ctx.remainingPath, url);
+  if (!kind) return false;
+  const account = { token: ctx.subAuth.realToken, userId: ctx.subAuth.realUserId };
+  try {
+    let data;
+    if (kind === 'resume') data = await buildLocalResume(ctx.route, account, ctx.prefix, ctx.group, url);
+    else if (kind === 'nextup') data = await buildLocalNextUp(ctx.route, account, ctx.prefix, ctx.group, url);
+    else data = await buildLocalPlayed(ctx.route, account, ctx.prefix, ctx.group, url);
+    sendVirtualListJSON(res, 200, data);
+    return true;
+  } catch (e) {
+    console.error('[虚拟列表] 构建失败:', e.message);
+    sendVirtualListJSON(res, 502, { error: '虚拟列表构建失败: ' + e.message });
+    return true;
+  }
+}
+
+/* ==========================================================
+ * 子用户认证：密码、虚拟 token、上游账号
+ * ========================================================== */
+const subTokenMap = new Map();
+const upstreamAuthCache = new Map();
+const SUB_TOKEN_TTL = 30 * 86400000;
+const SUB_UPSTREAM_TTL = 6 * 3600000;
+
+function hashSubPassword(password, salt) {
+  const s = salt || nodeCrypto.randomBytes(16).toString('hex');
+  return { salt: s, hash: nodeCrypto.scryptSync(String(password), s, 64).toString('hex') };
+}
+function verifySubPassword(password, user) {
+  try {
+    const got = nodeCrypto.scryptSync(String(password), String(user.salt || ''), 64);
+    const want = Buffer.from(String(user.hash || ''), 'hex');
+    return got.length === want.length && nodeCrypto.timingSafeEqual(got, want);
+  } catch (e) { return false; }
+}
+function normalizeSubUsername(v) { return String(v || '').trim().toLowerCase(); }
+function sanitizeSubUser(u) {
+  return {
+    id: u.id, username: u.username, name: u.name || u.username, prefix: u.prefix,
+    enabled: u.enabled !== false, createdAt: u.createdAt || 0, lastLogin: u.lastLogin || 0,
+  };
+}
+function subUserGroup(u) { return 'u:' + String(u.id || ''); }
+function findSubUser(prefix, username) {
+  const p = String(prefix || '').trim();
+  const n = normalizeSubUsername(username);
+  return (config.subUsers || []).find(u => u.prefix === p && normalizeSubUsername(u.username) === n) || null;
+}
+function routeHasSubUsers(prefix) {
+  return (config.subUsers || []).some(u => u.prefix === String(prefix || '').trim());
+}
+function revokeSubUserTokens(id) {
+  for (const [token, item] of subTokenMap) {
+    if (item.child && item.child.id === id) subTokenMap.delete(token);
+  }
+}
+function extractEmbyToken(req) {
+  const h = req.headers || {};
+  const direct = h['x-emby-token'] || h['x-mediabrowser-token'];
+  if (direct) return String(Array.isArray(direct) ? direct[0] : direct).trim();
+  const auth = h['x-emby-authorization'] || h['authorization'];
+  if (auth) {
+    const s = String(Array.isArray(auth) ? auth[0] : auth);
+    let m = s.match(/Bearer\s+([^\s,]+)/i);
+    if (m) return m[1];
+    m = s.match(/(?:Token|X-Emby-Token)\s*=\s*(?:"([^"]+)"|'([^']+)'|([^,\s]+))/i);
+    if (m) return m[1] || m[2] || m[3];
+  }
+  try {
+    const u = new URL(req.url || '/', 'http://localhost');
+    for (const [k, v] of u.searchParams) {
+      if (['api_key', 'x-emby-token', 'x-mediabrowser-token', 'access_token', 'token'].includes(k.toLowerCase()) && v) return String(v).trim();
+    }
+  } catch (e) {}
+  return '';
+}
+function replaceTokenInSearch(search, from, to) {
+  if (!search || !from) return search || '';
+  return String(search).replace(/([?&](?:api_key|X-Emby-Token|x-emby-token|x-mediabrowser-token|access_token|token)=)([^&]*)/gi, (all, prefix, val) => {
+    let decoded = val;
+    try { decoded = decodeURIComponent(val); } catch (e) {}
+    return decoded === from ? prefix + encodeURIComponent(to) : all;
+  });
+}
+function replaceTokenInAuthValue(value, from, to) {
+  const s = String(value || '');
+  if (!s || !from) return s;
+  const esc = from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  let out = s.replace(new RegExp('(Bearer\\s+)' + esc, 'i'), '$1' + to);
+  out = out.replace(new RegExp('((?:Token|X-Emby-Token)\\s*=\\s*)(?:"' + esc + '"|\'' + esc + '\'|' + esc + ')', 'i'), '$1"' + to + '"');
+  return out;
+}
+function rewriteHeaderTokenValue(value, from, to) {
+  const s = String(value || '');
+  if (!s || !from) return s;
+  if (s === from) return to;
+  if (s.includes(from)) return s.split(from).join(to);
+  return replaceTokenInAuthValue(s, from, to);
+}
+function applySubAuthToRequest(req, auth, search) {
+  if (!auth) return search || '';
+  const oldToken = auth.virtualToken, newToken = auth.realToken;
+  for (const name of ['x-emby-token', 'x-mediabrowser-token']) {
+    if (!req.headers[name]) continue;
+    const v = String(Array.isArray(req.headers[name]) ? req.headers[name][0] : req.headers[name]).trim();
+    req.headers[name] = v === oldToken ? newToken : replaceTokenInAuthValue(v, oldToken, newToken);
+  }
+  for (const name of ['x-emby-authorization', 'authorization']) {
+    if (req.headers[name]) req.headers[name] = replaceTokenInAuthValue(req.headers[name], oldToken, newToken);
+  }
+  if (req.headers.cookie && String(req.headers.cookie).includes(oldToken)) {
+    req.headers.cookie = String(req.headers.cookie).split(oldToken).join(newToken);
+  }
+  if (!req.headers['x-emby-token']) req.headers['x-emby-token'] = newToken;
+  return replaceTokenInSearch(search, oldToken, newToken);
+}
+function isChildForbiddenApi(pathname, method) {
+  const p = listPath(pathname).toLowerCase();
+  const verb = String(method || 'GET').toUpperCase();
+  if (/^\/system\/(configuration|configurationpartial|logs|activitylog|tasks|backups?|restart|shutdown|update)/i.test(p)) return true;
+  if (/^\/system\/info$/i.test(p) && verb !== 'GET') return true;
+  // 用户/会话列表是管理员视图，子用户只能看自己；播放器需要的 /Users/{id}/... 不受影响。
+  if (/^\/users$/i.test(p) && verb === 'GET') return true;
+  if (/^\/sessions$/i.test(p) && verb === 'GET') return true;
+  if (/^\/users\/[^/]+\/(policy|password|configuration)/i.test(p)) return true;
+  if (/^\/users\/(new|delete)/i.test(p)) return true;
+  if (/^\/users\/[^/]+$/i.test(p) && (verb === 'POST' || verb === 'DELETE' || verb === 'PATCH')) return true;
+  if (/^\/plugins?(\/|$)/i.test(p)) return true;
+  if (/^\/scheduledtasks(\/|$)/i.test(p)) return true;
+  if (/^\/backups?(\/|$)/i.test(p)) return true;
+  if (/^\/library\/(refresh|scan|series|movies|musicvideos|tvshows|collections|playlists|add|remove)/i.test(p)) return true;
+  return false;
+}
+function resolveSubAuth(req, res, route, remainingPath) {
+  const token = extractEmbyToken(req);
+  if (!token) return null;
+  const item = subTokenMap.get(token);
+  if (!item || !item.child) return null;
+  if (item.prefix !== route.prefix) return null;
+  if (Date.now() > item.expires) {
+    subTokenMap.delete(token);
+    sendJSON(res, 401, { error: '子用户登录已过期，请重新登录' });
+    return false;
+  }
+  const child = (config.subUsers || []).find(u => u.id === item.child.id);
+  if (!child) {
+    subTokenMap.delete(token);
+    sendJSON(res, 401, { error: '子用户已被删除，请重新登录' });
+    return false;
+  }
+  if (child.enabled === false) {
+    sendJSON(res, 403, { error: '该子用户已停用' });
+    return false;
+  }
+  if (isChildForbiddenApi(remainingPath, req.method)) {
+    sendJSON(res, 403, { error: '子用户无权访问该接口' });
+    return false;
+  }
+  return {
+    virtualToken: token, realToken: item.realToken, realUserId: item.realUserId,
+    child: sanitizeSubUser(child), prefix: item.prefix,
+  };
+}
+function issueSubToken(child, upstream) {
+  const token = 'vsub_' + nodeCrypto.randomBytes(24).toString('hex');
+  if (subTokenMap.size > 3000) {
+    const oldest = [...subTokenMap.entries()].sort((a, b) => a[1].ts - b[1].ts).slice(0, 500);
+    for (const [k] of oldest) subTokenMap.delete(k);
+  }
+  subTokenMap.set(token, {
+    prefix: child.prefix, child: sanitizeSubUser(child), realToken: upstream.token,
+    realUserId: upstream.userId || '', ts: Date.now(), expires: Date.now() + SUB_TOKEN_TTL,
+  });
+  return token;
+}
+async function resolveUpstreamAccount(route) {
+  const prefix = String(route.prefix || '');
+  const cached = upstreamAuthCache.get(prefix);
+  if (cached && Date.now() - cached.ts < SUB_UPSTREAM_TTL) return cached;
+  const target = String(route.target || '').split(',')[0].trim();
+  if (!target) throw new Error('节点未配置上游地址');
+  let token = '';
+  let user = null;
+  let authResult = null;
+  // 面板配置了上游账号密码时优先用密码登录；仅在没有账号时回退到导入的 API Key。
+  if (route.nodeUser) {
+    const prof = { client: 'VPSProxy', version: APP_VERSION, device: 'Server', deviceId: genDeviceId() };
+    const r = await fetchJsonWithTimeout(embyApiUrl(target, '/Users/AuthenticateByName'), {
+      method: 'POST',
+      headers: Object.assign(kaAuthHeader(prof), {
+        'Content-Type': 'application/json', 'User-Agent': 'VPSProxy/' + APP_VERSION,
+      }),
+      body: JSON.stringify({ Username: String(route.nodeUser), Pw: String(route.nodePass || '') }),
+    }, 20000);
+    if (!r.ok || !r.data || !r.data.AccessToken) throw new Error('上游账号登录失败 HTTP ' + r.status);
+    token = r.data.AccessToken;
+    authResult = r.data;
+    user = r.data.User || null;
+  } else {
+    token = String(route.kaToken || '').trim();
+  }
+  if (!token) throw new Error('节点未配置上游账号密码或 API Key');
+  let userId = user && user.Id ? user.Id : '';
+  if (!userId) {
+    const r = await fetchJsonWithTimeout(embyApiUrl(target, '/Users') + '?api_key=' + encodeURIComponent(token), {
+      headers: Object.assign(kaAuthHeader({ client: 'VPSProxy', version: APP_VERSION, device: 'Server', deviceId: genDeviceId() }), {
+        'X-Emby-Token': token, 'User-Agent': 'VPSProxy/' + APP_VERSION,
+      }),
+    }, 15000);
+    const list = Array.isArray(r.data) ? r.data : [];
+    user = list.find(x => x && x.Id) || null;
+    userId = user && user.Id ? user.Id : '';
+  }
+  if (!userId) throw new Error('无法获取上游用户 ID');
+  const out = { token, userId, user: user || { Id: userId }, authResult, target, ts: Date.now() };
+  upstreamAuthCache.set(prefix, out);
+  return out;
+}
+function parseLoginCredentials(raw, url) {
+  let body = {};
+  try { body = JSON.parse(String(raw || '') || '{}'); } catch (e) {}
+  if (!body || typeof body !== 'object') body = {};
+  let username = body.Username || body.username || body.UserName || '';
+  let password = body.Pw || body.PW || body.Password || body.password || '';
+  if (!username && url) {
+    username = url.searchParams.get('Username') || url.searchParams.get('username') || '';
+    password = password || url.searchParams.get('Pw') || url.searchParams.get('Password') || '';
+  }
+  return { username: String(username || ''), password: String(password || '') };
+}
+function rewriteSubUserJson(text, auth) {
+  if (!auth) return text;
+  try {
+    const obj = JSON.parse(text);
+    const walk = (v, depth) => {
+      if (!v || typeof v !== 'object' || depth > 12) return;
+      if (Array.isArray(v)) { v.forEach(x => walk(x, depth + 1)); return; }
+      if (v.Id === auth.realUserId) {
+        if (typeof v.Name === 'string') v.Name = auth.child.name || auth.child.username;
+        // 上游账号可能是管理员；子用户拿到的用户对象里必须始终是非管理员。
+        if (v.Policy && typeof v.Policy === 'object') v.Policy.IsAdministrator = false;
+      }
+      for (const k of Object.keys(v)) walk(v[k], depth + 1);
+    };
+    walk(obj, 0);
+    return JSON.stringify(obj);
+  } catch (e) { return text; }
+}
+async function handleSubUserLogin(req, res, route, url, remainingPath) {
+  if (!/^\/Users\/AuthenticateByName$/i.test(listPath(remainingPath))) return false;
+  if (!routeHasSubUsers(route.prefix)) return false;
+  const raw = req.__bodyBuffer || await readBody(req);
+  req.__bodyBuffer = raw;
+  const creds = parseLoginCredentials(raw, url);
+  const child = findSubUser(route.prefix, creds.username);
+  if (!child) {
+    // 允许节点配置的真实上游账号直接登录，方便管理员；其他账号一律拒绝。
+    if (route.nodeUser && normalizeSubUsername(route.nodeUser) === normalizeSubUsername(creds.username)) return false;
+    sendJSON(res, 401, { error: 'Invalid username or password' });
+    return true;
+  }
+  if (child.enabled === false) {
+    sendJSON(res, 403, { error: '该子用户已停用' });
+    return true;
+  }
+  if (!verifySubPassword(creds.password, child)) {
+    sendJSON(res, 401, { error: 'Invalid username or password' });
+    return true;
+  }
+  let upstream;
+  try { upstream = await resolveUpstreamAccount(route); }
+  catch (e) { sendJSON(res, 502, { error: '上游账号不可用: ' + e.message + '（请在节点里配置上游 Emby 账号密码）' }); return true; }
+  const virtualToken = issueSubToken(child, upstream);
+  child.lastLogin = Date.now();
+  persistConfig();
+  let out = upstream.authResult ? JSON.parse(JSON.stringify(upstream.authResult)) : {
+    AccessToken: upstream.token, ServerId: '', User: upstream.user,
+  };
+  out.AccessToken = virtualToken;
+  out.User = Object.assign({}, out.User || upstream.user || { Id: upstream.userId }, {
+    Id: (out.User && out.User.Id) || upstream.userId,
+    Name: child.name || child.username,
+  });
+  if (out.User.Policy && typeof out.User.Policy === 'object') out.User.Policy.IsAdministrator = false;
+  const text = JSON.stringify(out).split(upstream.token).join(virtualToken);
+  res.writeHead(200, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(text),
+    'Cache-Control': 'no-store',
+  });
+  res.end(text);
+  return true;
+}
+function rewriteHeaderMap(headers, auth) {
+  if (!headers || !auth || !auth.realToken) return headers;
+  for (const k of Object.keys(headers)) {
+    const v = headers[k];
+    if (Array.isArray(v)) headers[k] = v.map(x => rewriteHeaderTokenValue(x, auth.realToken, auth.virtualToken));
+    else if (typeof v === 'string') headers[k] = rewriteHeaderTokenValue(v, auth.realToken, auth.virtualToken);
+  }
+  return headers;
+}
+function rtItemIdFromPath(pathname) {
+  const m = listPath(pathname).match(/^\/Items\/([^/]+)\/PlaybackInfo$/i);
+  return m ? decodeURIComponent(m[1]) : '';
+}
+function recordPlaybackEvent(req, auth, remainingPath) {
+  const p = listPath(remainingPath);
+  let m = p.match(/^\/Items\/([^/]+)\/PlaybackInfo$/i);
+  if (m) {
+    recordWatch(auth.prefix, subUserGroup(auth.child), 'play', decodeURIComponent(m[1]), '', 0, {});
+    return;
+  }
+  m = p.match(/^\/Sessions\/Playing(?:\/(Progress|Stopped))?$/i);
+  if (!m) return;
+  let body = {};
+  try { body = JSON.parse(String(req.__bodyBuffer || '') || '{}'); } catch (e) {}
+  if (!body || typeof body !== 'object') body = {};
+  const item = body.NowPlayingItem || body.Item || {};
+  const itemId = body.ItemId || item.Id || '';
+  if (!itemId) return;
+  const runtime = parseInt(body.RunTimeTicks || item.RunTimeTicks, 10) || 0;
+  const pos = parseInt(body.PositionTicks || (item.UserData && item.UserData.PlaybackPositionTicks), 10) || 0;
+  const stopped = String(m[1] || '').toLowerCase() === 'stopped';
+  const kind = stopped ? 'stop' : (String(m[1] || '').toLowerCase() === 'progress' ? 'progress' : 'playing');
+  recordWatch(auth.prefix, subUserGroup(auth.child), kind, String(itemId),
+    body.ItemName || item.Name || item.SeriesName || '', pos, {
+      runtimeTicks: runtime,
+      played: stopped && runtime > 0 && pos >= runtime * 0.9,
+      seriesId: item.SeriesId || body.SeriesId || '',
+      seasonId: item.SeasonId || body.SeasonId || '',
+      seriesName: item.SeriesName || body.SeriesName || '',
+      type: item.Type || body.ItemType || '',
+      indexNumber: item.IndexNumber !== undefined ? item.IndexNumber : body.IndexNumber,
+      parentIndexNumber: item.ParentIndexNumber !== undefined ? item.ParentIndexNumber : body.ParentIndexNumber,
+    });
+}
+
 
 /* 全局 IPv6/IPv4 优先：调整系统 DNS 解析顺序（Node 17+ 支持 ipv6first，Node 18+ 支持 ipv4first），
    auto=跟随系统默认、v6=优先 IPv6、v4=优先 IPv4；目标缺少对应地址族时自动回退 */
@@ -798,6 +1663,7 @@ async function handleProxy(req, res, pathname, search) {
   let configuredTargets = [];
   let remainingPath = '';
   let matchedPrefix = null;
+  let matchedRoute = null;
   let mode = 'off';
   let enableCache = true;
   let ipv6Mode = 'auto';
@@ -815,6 +1681,7 @@ async function handleProxy(req, res, pathname, search) {
     const route = routes.find(r => r.prefix === prefix);
     if (!route) return sendText(res, 404, 'Not Found');
     matchedPrefix = prefix;
+    matchedRoute = route;
     mode = route.mode || 'off';
     enableCache = route.cache_img !== 'off';
     ipv6Mode = route.v6 || 'auto';
@@ -830,6 +1697,14 @@ async function handleProxy(req, res, pathname, search) {
 
   if (targetUrls.length === 0) return sendText(res, 404, 'Not Found');
 
+  // 子用户登录：必须在通用 body 预读之前接管，登录请求不能再转发给上游。
+  let proxyUrl = null;
+  try { proxyUrl = new URL(req.url, 'http://localhost'); } catch (_) {}
+  if (matchedRoute) {
+    const loginHandled = await handleSubUserLogin(req, res, matchedRoute, proxyUrl, remainingPath);
+    if (loginHandled) return;
+  }
+
   // 播放统计：仅 PlaybackInfo 点火计数
   if (matchedPrefix && /\/PlaybackInfo/i.test(decodedPath)) {
     const today = new Date(Date.now() + 8 * 3600000).toISOString().split('T')[0];
@@ -844,9 +1719,30 @@ async function handleProxy(req, res, pathname, search) {
   }
 
   // 需要重放 body 的请求预读
-  if (req.method !== 'GET' && req.method !== 'HEAD') {
+  if (req.method !== 'GET' && req.method !== 'HEAD' && !req.__bodyBuffer) {
     try { req.__bodyBuffer = await readBody(req); }
     catch (e) { return sendText(res, 400, 'Bad Request'); }
+  }
+
+  // 子用户虚拟 token -> 节点上游账号 token；虚拟列表/已看状态按子用户本地重建。
+  let subAuth = null;
+  let dataGroup = '';
+  let proxySearch = search;
+  if (matchedRoute && routeHasSubUsers(matchedRoute.prefix)) {
+    subAuth = resolveSubAuth(req, res, matchedRoute, remainingPath);
+    if (subAuth === false) return;
+    if (subAuth) {
+      dataGroup = subUserGroup(subAuth.child);
+      req.__subAuth = subAuth;
+      proxySearch = applySubAuthToRequest(req, subAuth, search);
+      const subCtx = {
+        route: matchedRoute, prefix: matchedRoute.prefix, group: dataGroup,
+        remainingPath, subAuth,
+      };
+      if (await handleLocalPlayedAction(req, res, subCtx)) return;
+      if (await handleLocalVirtualList(req, res, subCtx)) return;
+      recordPlaybackEvent(req, subAuth, remainingPath);
+    }
   }
 
   const realIp = getClientIp(req);
@@ -861,11 +1757,18 @@ async function handleProxy(req, res, pathname, search) {
   for (const target of targetUrls) {
     const candidateKey = upstreamCandidateKey(target, req, remainingPath);
     const candidates = orderUpstreamCandidates(
-      await buildUpstreamCandidates(target, remainingPath, search), target, req, remainingPath
+      await buildUpstreamCandidates(target, remainingPath, proxySearch), target, req, remainingPath
     );
 
     for (let j = 0; j < candidates.length; j++) {
-      const candidateUrl = candidates[j];
+      let candidateUrl = candidates[j];
+      if (subAuth) {
+        try {
+          const cu = new URL(candidateUrl);
+          const ns = replaceTokenInSearch(cu.search, subAuth.virtualToken, subAuth.realToken);
+          if (ns !== cu.search) { cu.search = ns; candidateUrl = cu.toString(); }
+        } catch (_) {}
+      }
       let upstreamRes = null;
       let targetUrlObj = null;
       let controller = null;
@@ -999,6 +1902,7 @@ async function handleProxy(req, res, pathname, search) {
           headersOut['content-length'] = '0';
           headersOut['cache-control'] = 'no-store';
           if (rewrittenLoc) headersOut['location'] = rewrittenLoc;
+          if (subAuth) rewriteHeaderMap(headersOut, subAuth);
           res.writeHead(status, headersOut);
           res.end();
           return;
@@ -1014,15 +1918,37 @@ async function handleProxy(req, res, pathname, search) {
             if (!originMatches(frontOrigins, new URL(item.origin)) && !mediaFound.some(x => x.origin === item.origin)) mediaFound.push(item);
           }
           if (relayMedia) rememberRelayOrigins(matchedPrefix || '', mediaFound);
-          const rewritten = rewriteUrlsInText(
+          let rewritten = rewriteUrlsInText(
             text, frontOrigins, relayMedia ? mediaFound : [], proxyOrigin, matchedPrefix || ''
           );
+          if (subAuth) {
+            if (/\/PlaybackInfo/i.test(remainingPath)) {
+              try {
+                const pj = JSON.parse(rewritten);
+                const ms = pj && Array.isArray(pj.MediaSources) ? pj.MediaSources[0] : null;
+                const mItem = rtItemIdFromPath(remainingPath);
+                if (mItem) updateWatchMeta(subAuth.prefix, dataGroup, mItem, {
+                  runtimeTicks: (ms && ms.RunTimeTicks) || pj.RunTimeTicks,
+                  seriesId: (ms && ms.SeriesId) || pj.SeriesId,
+                  seasonId: (ms && ms.SeasonId) || pj.SeasonId,
+                  seriesName: (ms && ms.SeriesName) || pj.SeriesName,
+                  type: (ms && ms.Type) || pj.Type,
+                  indexNumber: (ms && ms.IndexNumber) || pj.IndexNumber,
+                  parentIndexNumber: (ms && ms.ParentIndexNumber) || pj.ParentIndexNumber,
+                });
+              } catch (_) {}
+            }
+            rewritten = overlayWatchUserData(rewritten, matchedPrefix, dataGroup);
+            rewritten = rewriteSubUserJson(rewritten, subAuth);
+            rewritten = rewritten.split(subAuth.realToken).join(subAuth.virtualToken);
+          }
 
           const headersOut = { ...upstreamHeaders };
           delete headersOut['content-length'];
           delete headersOut['content-encoding'];
           headersOut['content-length'] = String(Buffer.byteLength(rewritten));
           headersOut['cache-control'] = 'no-store';
+          if (subAuth) rewriteHeaderMap(headersOut, subAuth);
           res.writeHead(status, headersOut);
           res.end(rewritten);
           return;
@@ -1036,6 +1962,7 @@ async function handleProxy(req, res, pathname, search) {
           delete headersOut['content-encoding'];
           headersOut['content-length'] = String(buf.length);
           headersOut['cache-control'] = 'public, max-age=86400';
+          if (subAuth) rewriteHeaderMap(headersOut, subAuth);
           putCache(candidateUrl, buf, headersOut);
           res.writeHead(status, headersOut);
           res.end(buf);
@@ -1043,6 +1970,7 @@ async function handleProxy(req, res, pathname, search) {
         }
 
         // 其他（媒体流等）：流式透传。严格遵守背压；下游断开时立刻取消上游。
+        if (subAuth) rewriteHeaderMap(upstreamHeaders, subAuth);
         res.writeHead(status, upstreamHeaders);
         if (upstreamRes.body) {
           for await (const chunk of upstreamRes.body) {
@@ -1260,7 +2188,12 @@ async function handleApi(req, res, url) {
     const list = routes.map(r => ({ ...r })).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
     // 订阅者不可见源站地址（防泄露）
     if (role !== 'admin') {
-      for (const r of list) r.target = '***';
+      for (const r of list) {
+        r.target = '***';
+        delete r.nodeUser;
+        delete r.nodePass;
+        delete r.kaToken;
+      }
     }
     return sendJSON(res, 200, { success: true, routes: list });
   }
@@ -1282,6 +2215,10 @@ async function handleApi(req, res, url) {
       if (body.relay_media !== undefined) existing.relay_media = body.relay_media === 'off' ? 'off' : 'on';
       if (body.v6 !== undefined) existing.v6 = body.v6;
       if (body.icon !== undefined) existing.icon = body.icon;
+      if (body.remark !== undefined) existing.remark = String(body.remark || '').trim();
+      if (body.nodeUser !== undefined) existing.nodeUser = String(body.nodeUser || '').trim();
+      if (body.nodePass !== undefined) existing.nodePass = String(body.nodePass || '');
+      if (body.kaToken !== undefined) existing.kaToken = String(body.kaToken || '').trim();
     } else {
       routes.push({
         prefix,
@@ -1291,10 +2228,15 @@ async function handleApi(req, res, url) {
         relay_media: body.relay_media === 'off' ? 'off' : 'on',
         v6: body.v6 || 'auto',
         icon: body.icon || '',
+        remark: String(body.remark || '').trim(),
+        nodeUser: String(body.nodeUser || '').trim(),
+        nodePass: String(body.nodePass || ''),
+        kaToken: String(body.kaToken || '').trim(),
         sort_order: routes.length + 1,
         createdAt: nowStr(),
       });
     }
+    upstreamAuthCache.delete(prefix);
     persistRoutes();
     return sendJSON(res, 200, { success: true });
   }
@@ -1304,8 +2246,17 @@ async function handleApi(req, res, url) {
     const prefix = url.searchParams.get('prefix');
     routes = routes.filter(r => r.prefix !== prefix);
     relayOriginsByRoute.delete(prefix || '');
+    upstreamAuthCache.delete(prefix || '');
+    deleteSubWatchByPrefix(prefix || '');
+    // 节点删除后，绑定到该节点的子用户已经没有可用上游，一并清理，避免留下无法登录的孤儿账号。
+    const orphanSubUsers = (config.subUsers || []).filter(u => u.prefix === prefix);
+    if (orphanSubUsers.length) {
+      for (const u of orphanSubUsers) revokeSubUserTokens(u.id);
+      config.subUsers = (config.subUsers || []).filter(u => u.prefix !== prefix);
+      persistConfig();
+    }
     persistRoutes();
-    return sendJSON(res, 200, { success: true });
+    return sendJSON(res, 200, { success: true, removedSubUsers: orphanSubUsers.length });
   }
 
   if (url.pathname === '/api/routes/reorder' && req.method === 'POST') {
@@ -1321,6 +2272,7 @@ async function handleApi(req, res, url) {
   }
 
   if (url.pathname === '/api/routes/export' && req.method === 'GET') {
+    if (!needAdmin(url.pathname)) return;
     const json = JSON.stringify({ routes, config: { frontendDomain: config.frontendDomain, backendDomain: config.backendDomain, networkPreference: config.networkPreference || 'auto' } }, null, 2);
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': 'attachment; filename="emby_proxy_backup.json"' });
     res.end(json);
@@ -1339,10 +2291,26 @@ async function handleApi(req, res, url) {
       relay_media: r.relay_media === 'off' ? 'off' : 'on',
       v6: r.v6 || 'auto',
       icon: r.icon || '',
+      remark: String(r.remark || '').trim(),
+      nodeUser: String(r.nodeUser || '').trim(),
+      nodePass: String(r.nodePass || ''),
+      kaToken: String(r.kaToken || '').trim(),
       sort_order: r.sort_order || 1,
       createdAt: r.createdAt || nowStr(),
     })).filter(r => r.prefix && r.target);
     relayOriginsByRoute.clear();
+    upstreamAuthCache.clear();
+    // 导入会把节点整表替换，删掉新表里已不存在的节点所绑定的子用户。
+    const validPrefixes = new Set(routes.map(r => r.prefix));
+    const orphanSubUsers = (config.subUsers || []).filter(u => !validPrefixes.has(u.prefix));
+    if (orphanSubUsers.length) {
+      for (const u of orphanSubUsers) revokeSubUserTokens(u.id);
+      config.subUsers = (config.subUsers || []).filter(u => validPrefixes.has(u.prefix));
+      persistConfig();
+    }
+    const watchBefore = subWatch.length;
+    subWatch = subWatch.filter(h => validPrefixes.has(h.prefix));
+    if (subWatch.length !== watchBefore) persistSubWatch(null);
     if (body.config) {
       config.frontendDomain = body.config.frontendDomain || '';
       config.backendDomain = body.config.backendDomain || '';
@@ -1352,6 +2320,109 @@ async function handleApi(req, res, url) {
     }
     persistRoutes();
     return sendJSON(res, 200, { success: true, count: routes.length });
+  }
+
+  /* ---- 子用户（播放器登录，独立账号） ---- */
+  if (url.pathname === '/api/subusers' && req.method === 'GET') {
+    if (!needAdmin(url.pathname)) return;
+    const list = (config.subUsers || []).map(sanitizeSubUser)
+      .sort((a, b) => String(a.prefix).localeCompare(String(b.prefix)) || String(a.username).localeCompare(String(b.username)));
+    return sendJSON(res, 200, { success: true, subUsers: list, prefixes: routes.map(r => r.prefix) });
+  }
+
+  if (url.pathname === '/api/subusers' && req.method === 'POST') {
+    if (!needAdmin(url.pathname)) return;
+    const body = await readBody(req).then(b => { try { return JSON.parse(b.toString()); } catch (e) { return {}; } });
+    if (!Array.isArray(config.subUsers)) config.subUsers = [];
+    const action = String(body.action || '');
+    const id = String(body.id || '');
+    if (action === 'add') {
+      const username = String(body.username || '').trim();
+      const name = String(body.name || '').trim() || username;
+      const password = String(body.password || '');
+      // 兼容旧客户端传单个 prefix；新面板传 prefixes，一次把同一用户名建到多个节点。
+      const rawPrefixes = Array.isArray(body.prefixes) ? body.prefixes : [body.prefix];
+      const prefixes = [...new Set(rawPrefixes.map(x => String(x || '').trim()).filter(Boolean))];
+      if (!/^[^\s/]{2,32}$/.test(username)) return sendJSON(res, 400, { success: false, error: '用户名 2-32 位，不能含空格或斜杠' });
+      if (!prefixes.length) return sendJSON(res, 400, { success: false, error: '请至少选择一个节点' });
+      if (password.length < 4 || password.length > 128) return sendJSON(res, 400, { success: false, error: '密码至少 4 位' });
+      const created = [];
+      const skipped = [];
+      for (const prefix of prefixes) {
+        const route = routes.find(r => r.prefix === prefix);
+        if (!route) { skipped.push({ prefix, error: '节点不存在' }); continue; }
+        if (!route.nodeUser && !route.kaToken) { skipped.push({ prefix, error: '节点未配置上游 Emby 账号' }); continue; }
+        if (route.nodeUser && normalizeSubUsername(route.nodeUser) === normalizeSubUsername(username)) {
+          skipped.push({ prefix, error: '不能与上游账号同名' }); continue;
+        }
+        if (findSubUser(prefix, username)) { skipped.push({ prefix, error: '该节点下用户名已存在' }); continue; }
+        const ph = hashSubPassword(password);
+        const child = {
+          id: 'su_' + nodeCrypto.randomBytes(8).toString('hex'), username, name: name.slice(0, 60),
+          prefix, salt: ph.salt, hash: ph.hash, enabled: true, createdAt: Date.now(), lastLogin: 0,
+        };
+        config.subUsers.push(child);
+        created.push(child);
+      }
+      if (created.length) persistConfig();
+      if (!created.length) {
+        return sendJSON(res, 400, {
+          success: false,
+          error: skipped[0] ? skipped[0].error : '创建失败',
+          skipped,
+        });
+      }
+      return sendJSON(res, 200, {
+        success: true,
+        created: created.map(sanitizeSubUser),
+        skipped,
+        subUsers: config.subUsers.map(sanitizeSubUser),
+      });
+    }
+    const user = (config.subUsers || []).find(u => u.id === id);
+    if (!user) return sendJSON(res, 404, { success: false, error: '子用户不存在' });
+    if (action === 'del') {
+      const childGroup = subUserGroup(user);
+      const removedHistory = deleteSubWatchByGroup(user.prefix, childGroup);
+      config.subUsers = config.subUsers.filter(u => u.id !== id);
+      revokeSubUserTokens(id);
+      persistConfig();
+      return sendJSON(res, 200, {
+        success: true, removedHistory,
+        subUsers: config.subUsers.map(sanitizeSubUser),
+      });
+    }
+    if (action === 'update') {
+      if (body.username !== undefined) {
+        const username = String(body.username || '').trim();
+        if (!/^[^\s/]{2,32}$/.test(username)) return sendJSON(res, 400, { success: false, error: '用户名 2-32 位，不能含空格或斜杠' });
+        const nextPrefix = body.prefix !== undefined ? String(body.prefix).trim() : user.prefix;
+        if (config.subUsers.some(u => u.id !== id && u.prefix === nextPrefix && normalizeSubUsername(u.username) === normalizeSubUsername(username))) {
+          return sendJSON(res, 400, { success: false, error: '该节点下用户名已存在' });
+        }
+        user.username = username;
+      }
+      if (body.name !== undefined) user.name = String(body.name || '').trim().slice(0, 60) || user.username;
+      if (body.prefix !== undefined) {
+        const prefix = String(body.prefix || '').trim();
+        if (!routes.find(r => r.prefix === prefix)) return sendJSON(res, 400, { success: false, error: '请选择有效节点' });
+        if (prefix !== user.prefix) { user.prefix = prefix; revokeSubUserTokens(id); }
+      }
+      if (body.enabled !== undefined) {
+        user.enabled = !!body.enabled;
+        if (!user.enabled) revokeSubUserTokens(id);
+      }
+      if (body.password !== undefined && String(body.password)) {
+        const password = String(body.password);
+        if (password.length < 4 || password.length > 128) return sendJSON(res, 400, { success: false, error: '密码至少 4 位' });
+        const ph = hashSubPassword(password);
+        user.salt = ph.salt; user.hash = ph.hash;
+        revokeSubUserTokens(id);
+      }
+      persistConfig();
+      return sendJSON(res, 200, { success: true, subUsers: config.subUsers.map(sanitizeSubUser) });
+    }
+    return sendJSON(res, 400, { success: false, error: '未知操作' });
   }
 
   /* ---- 订阅者 ---- */
