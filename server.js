@@ -16,7 +16,7 @@ const dns = require('dns');
 const nodeCrypto = require('crypto');
 const { spawnSync } = require('child_process');
 
-// VERSION: 2.3.4（新增 Emby 子用户、上游 Emby 账号与按子用户隔离观看进度；不包含保活、下载与伪装功能）
+// VERSION: 2.3.5（修复 paul 服 X-Forwarded-Host 自指 302 / 522；新增 Emby 子用户、上游 Emby 账号与按子用户隔离观看进度；不包含保活、下载与伪装功能）
 // 2.3.2（候选回退增强：404/5xx 之外，200 登录页、HTML 错误页、空响应、媒体 JSON 错误也切下一候选；按 target+UA+媒体/API 记住成功候选并优先复用；保留 2.3.1 的 /emby 去重与回退、媒体 302 中转）
 const PORT = parseInt(process.env.PORT || '3333', 10);
 const DATA_DIR = path.join(__dirname, 'data');
@@ -28,8 +28,8 @@ const DEMO_DIR = path.join(__dirname, 'demo');
 const PANEL_FILE = path.join(__dirname, 'panel.html');
 const VERSION_FILE = path.join(__dirname, 'VERSION');
 const APP_VERSION = (() => {
-  try { return fs.readFileSync(VERSION_FILE, 'utf8').trim() || '2.3.4'; }
-  catch (_) { return '2.3.4'; }
+  try { return fs.readFileSync(VERSION_FILE, 'utf8').trim() || '2.3.5'; }
+  catch (_) { return '2.3.5'; }
 })();
 
 /* ==========================================================
@@ -1554,7 +1554,11 @@ async function proxyOnce(targetUrlStr, req, mode, realIp, originHost, signal, fo
   // Host 头保留原始域名（节点级 IPv6/IPv4 强制时连接地址被换成 IP，必须保留原域名）
   headers.set('Host', originHost || targetUrl.host);
   headers.set('X-Forwarded-Proto', targetUrl.protocol.replace(':', ''));
-  headers.set('X-Forwarded-Host', req.headers.host || '');
+  // 必须回填源站 host，而不是反代自身域名。
+  // 部分 Emby/OpenList 插件会用 X-Forwarded-Host 生成绝对 302；
+  // 若这里填反代域名，302 会指回反代自己，随后被当成外部 URL 编码成
+  // /前缀/https%3A%2F%2F反代域名...，形成自请求循环并最终超时/522。
+  headers.set('X-Forwarded-Host', originHost || targetUrl.host);
 
   // 先清掉入站的客户端 IP 与 Cloudflare 回源指纹，避免 Emby 直接看到真实客户端 IP；
   // dual / realip_only 模式会在下面按节点配置重新写入 X-Real-IP / X-Forwarded-For。
@@ -1874,8 +1878,35 @@ async function handleProxy(req, res, pathname, search) {
           if (loc) {
             try {
               const resolvedLoc = new URL(loc, candidateUrl);
-              if (originMatches(frontOrigins, resolvedLoc)) {
-                const prefixPart = matchedPrefix ? matchedPrefix + '/' : '';
+              const selfOrigin = new URL(proxyOrigin).origin;
+              const selfHost = new URL(proxyOrigin).host;
+              const prefixPart = matchedPrefix ? matchedPrefix + '/' : '';
+              const localBase = `/${proxyUrlPrefix()}${prefixPart}`.replace(/\/+$/, '');
+              if (resolvedLoc.host === selfHost) {
+                // 源站把 Location 写成了反代自身域名：直接映射回本地节点路径，
+                // 不能把它当外部 URL 再编码成 /前缀/https%3A%2F%2F... 自请求。
+                const localPath = resolvedLoc.pathname + resolvedLoc.search + resolvedLoc.hash;
+                if (localPath === localBase || localPath.startsWith(localBase + '/')) {
+                  // 兼容已经下发过的旧坏链：/前缀/https%3A%2F%2F反代域名/...
+                  const rest = localPath.slice(localBase.length);
+                  if (/^\/https?%3A/i.test(rest)) {
+                    try {
+                      const inner = new URL(decodeURIComponent(rest.slice(1)));
+                      if (inner.host === selfHost) {
+                        rewrittenLoc = `${proxyOrigin}${localBase}${inner.pathname}${inner.search}${inner.hash}`;
+                      } else {
+                        rewrittenLoc = proxyOrigin + localPath;
+                      }
+                    } catch (_) {
+                      rewrittenLoc = proxyOrigin + localPath;
+                    }
+                  } else {
+                    rewrittenLoc = proxyOrigin + localPath;
+                  }
+                } else {
+                  rewrittenLoc = `${proxyOrigin}${localBase}/${resolvedLoc.pathname.replace(/^\/+/, '')}${resolvedLoc.search}${resolvedLoc.hash}`;
+                }
+              } else if (originMatches(frontOrigins, resolvedLoc)) {
                 rewrittenLoc = `${proxyOrigin}/${proxyUrlPrefix()}${prefixPart}${resolvedLoc.pathname.replace(/^\/+/, '')}${resolvedLoc.search}`;
               }
             } catch (_) {}
