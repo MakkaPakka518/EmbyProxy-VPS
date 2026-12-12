@@ -16,7 +16,7 @@ const dns = require('dns');
 const nodeCrypto = require('crypto');
 const { spawnSync } = require('child_process');
 
-// VERSION: 2.3.5（修复 paul 服 X-Forwarded-Host 自指 302 / 522；新增 Emby 子用户、上游 Emby 账号与按子用户隔离观看进度；不包含保活、下载与伪装功能）
+// VERSION: 2.3.6（核心代理逻辑与 2.3.5 相同；2.3.6 仅修复手机端编辑弹窗、在线更新反馈与残留锁；不含保活、下载与伪装功能）
 // 2.3.2（候选回退增强：404/5xx 之外，200 登录页、HTML 错误页、空响应、媒体 JSON 错误也切下一候选；按 target+UA+媒体/API 记住成功候选并优先复用；保留 2.3.1 的 /emby 去重与回退、媒体 302 中转）
 const PORT = parseInt(process.env.PORT || '3333', 10);
 const DATA_DIR = path.join(__dirname, 'data');
@@ -28,8 +28,8 @@ const DEMO_DIR = path.join(__dirname, 'demo');
 const PANEL_FILE = path.join(__dirname, 'panel.html');
 const VERSION_FILE = path.join(__dirname, 'VERSION');
 const APP_VERSION = (() => {
-  try { return fs.readFileSync(VERSION_FILE, 'utf8').trim() || '2.3.5'; }
-  catch (_) { return '2.3.5'; }
+  try { return fs.readFileSync(VERSION_FILE, 'utf8').trim() || '2.3.6'; }
+  catch (_) { return '2.3.6'; }
 })();
 
 /* ==========================================================
