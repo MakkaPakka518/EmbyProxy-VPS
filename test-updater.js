@@ -19,6 +19,17 @@ test('version and path validation',()=>{
   assert.equal(safeName('repo/file.js'),true); assert.equal(safeName('../etc/passwd'),false); assert.equal(safeName('/etc/passwd'),false);
   assert.throws(()=>validVersion('main'));
 });
+test('start reports running immediately',async t=>{
+  let release; const gate=new Promise(r=>release=r);
+  const f=fixture(async url=>{if(url.includes('/commits/')){await gate;return response(JSON.stringify({sha:SHA}));} if(url.includes('/'+SHA+'/VERSION'))return response('2.3.0\n'); throw Error('unexpected '+url);});
+  t.after(()=>fs.rmSync(f.base,{recursive:true,force:true}));
+  const started=f.updater.start(false);
+  assert.equal(started.accepted,true);
+  assert.equal(started.running,true);
+  assert.equal(f.updater.snapshot().running,true);
+  release(); await f.updater._wait();
+});
+
 test('check pins commit without network',async t=>{
   const calls=[]; const f=fixture(async url=>{calls.push(url); if(url.includes('/commits/')) return response(JSON.stringify({sha:SHA})); if(url.includes('/'+SHA+'/VERSION')) return response('2.3.0\n'); throw Error('unexpected '+url);});
   t.after(()=>fs.rmSync(f.base,{recursive:true,force:true})); const s=await f.updater.check();

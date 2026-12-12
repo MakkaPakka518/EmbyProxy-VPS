@@ -2158,7 +2158,7 @@ async function handleApi(req, res, url) {
     if (!updateCtl) return sendJSON(res, 503, { success: false, error: 'updater.js 未安装' });
     const body = await readBody(req).then(b => { try { return JSON.parse(b.toString()); } catch (_) { return {}; } });
     try {
-      return sendJSON(res, 202, Object.assign({ success: true }, updateCtl.start(!!body.force)));
+      return sendJSON(res, 202, Object.assign({ success: true, supported: true }, updateCtl.start(!!body.force)));
     } catch (error) {
       return sendJSON(res, 409, { success: false, error: error.message });
     }

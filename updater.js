@@ -294,6 +294,12 @@ function createUpdater(options) {
 
   function start(force) {
     if (state.running || runPromise) throw new Error('更新正在运行');
+    // 先同步落 running，接口返回时面板就能立刻显示“正在更新”，
+    // 不会出现点了没反应、又反复点的情况。
+    save({
+      running: true, ok: null, phase: '准备更新', startedAt: Date.now(),
+      restartNeeded: false, restartIssued: false, log: []
+    });
     runPromise = Promise.resolve().then(() => runUpdate(Boolean(force)));
     return Object.assign(snapshot(), { accepted: true });
   }

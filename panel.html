@@ -237,7 +237,7 @@
 
     /* Modal 通用 */
     .modal-mask { display: none; position: fixed; inset: 0; z-index: 11000; background: rgba(0,0,0,.5); backdrop-filter: blur(5px); overflow-y: auto; padding: 16px; align-items: flex-start; justify-content: center; }
-    .modal-box { flex: 0 0 auto; max-width: 640px; margin: 8vh auto; background: var(--card); border-radius: 18px; padding: 22px; box-shadow: 0 10px 40px rgba(0,0,0,.2); }
+    .modal-box { flex: 0 0 auto; width: 100%; max-width: 640px; margin: 8vh auto; background: var(--card); border-radius: 18px; padding: 22px; box-shadow: 0 10px 40px rgba(0,0,0,.2); overflow-x: hidden; }
     .modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
     .modal-head h2 { margin: 0; font-size: 19px; display: flex; align-items: center; gap: 8px; }
     .modal-close { background: transparent; border: none; cursor: pointer; color: var(--text-sec); display: inline-flex; padding: 4px; }
@@ -246,7 +246,7 @@
     /* 多目标输入 */
     .target-input { padding: 12px 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); width: 100%; margin-bottom: 10px; }
     .target-row { display: flex; gap: 8px; align-items: center; }
-    .target-row .target-input { margin-bottom: 0; }
+    .target-row .target-input { margin-bottom: 0; width: auto; flex: 1 1 auto; min-width: 0; }
     .target-rm { flex-shrink: 0; width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--border); background: transparent; color: #ff3b30; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
     .target-rm svg { width: 14px; height: 14px; }
 
@@ -266,6 +266,9 @@
         .rtt-label { display: none; }
         #themeToggle svg { width: 15px; height: 15px; }
         .container { padding-top: 118px; }
+        .modal-mask { padding: 10px; }
+        .modal-box { padding: 18px; border-radius: 16px; margin: 4vh auto 16px; }
+        .modal-box input, .modal-box select { font-size: 15px; }
     }
 
 
@@ -497,6 +500,10 @@
     .update-card { background: linear-gradient(120deg, var(--soft), transparent 48%), var(--card); }
     .update-status { color: var(--text-sec); font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
     .update-log { margin-top:10px; max-height:150px; overflow:auto; padding:10px 12px; border:1px solid var(--border); border-radius:9px; background:var(--bg2); color:var(--text-sec); font:11px/1.65 ui-monospace,SFMono-Regular,Menlo,monospace; white-space:pre-wrap; }
+    .update-progress { height:5px; margin-top:12px; border-radius:999px; background:var(--soft); overflow:hidden; }
+    .update-progress i { display:block; width:36%; height:100%; border-radius:999px; background:var(--primary); animation:updateSweep 1.15s ease-in-out infinite; }
+    @keyframes updateSweep { 0% { transform:translateX(-120%); } 100% { transform:translateX(320%); } }
+    @media (prefers-reduced-motion: reduce) { .update-progress i { animation:none; width:100%; } }
     #themeToggle.pill-btn { width:44px; height:34px; margin:0; padding:7px 12px; display:inline-flex; align-items:center; justify-content:center; background:var(--soft); border:1px solid var(--border); color:var(--primary); }
     #themeToggle.pill-btn:hover { background:color-mix(in srgb,var(--primary) 17%,transparent); border-color:var(--primary); }
     #themeToggle.pill-btn svg { width:17px; height:17px; }
@@ -682,6 +689,7 @@
                     <button class="btn-submit" id="updateBtn" onclick="startUpdate()">一键更新</button>
                 </div>
             </div>
+            <div class="update-progress hidden" id="updateProgress"><i></i></div>
             <div class="update-status" id="updateStatus" style="margin-top:10px;">正在读取版本…</div>
             <pre class="update-log hidden" id="updateLog"></pre>
         </div>
@@ -1157,6 +1165,7 @@ function toggleDarkMode() {
 /* ============ 版本与一键更新 ============ */
 let versionState = null;
 let updatePollTimer = null;
+let updateBusy = false;
 function renderVersion(state) {
   versionState = state || {};
   const current = state.current || '--';
@@ -1178,10 +1187,15 @@ function renderVersion(state) {
   if (state.error) parts.push(state.error);
   $('updateStatus').textContent = parts.join(' · ');
   const logs = Array.isArray(state.log) ? state.log : [];
-  $('updateLog').textContent = logs.join('\n');
-  $('updateLog').classList.toggle('hidden', logs.length === 0);
-  $('updateBtn').disabled = !!state.running || !state.supported;
-  $('updateCheckBtn').disabled = !!state.running;
+  const logEl = $('updateLog');
+  logEl.textContent = logs.join('\n');
+  logEl.classList.toggle('hidden', logs.length === 0);
+  if (logs.length) logEl.scrollTop = logEl.scrollHeight;
+  const running = !!state.running;
+  $('updateProgress').classList.toggle('hidden', !running);
+  $('updateBtn').disabled = running || state.supported === false;
+  $('updateBtn').textContent = running ? '正在更新…' : '一键更新';
+  $('updateCheckBtn').disabled = running;
 }
 async function checkVersion(realtime, quiet) {
   try {
@@ -1195,30 +1209,82 @@ async function checkVersion(realtime, quiet) {
   }
 }
 async function startUpdate() {
+  if (updateBusy) return;
   let state = versionState;
   if (!state || !state.latest) state = await checkVersion(true, false);
   if (!state) return;
   if (!state.available) return toast(I.check + ' 当前已是最新版');
   if (!confirm('将备份当前程序文件、拉取 GitHub main 最新版本并重启服务，确定更新？')) return;
+  updateBusy = true;
+  $('updateBtn').disabled = true;
+  $('updateCheckBtn').disabled = true;
+  $('updateBtn').textContent = '正在更新…';
+  $('updateProgress').classList.remove('hidden');
+  $('updateStatus').textContent = '已提交更新，正在检查版本…（可以离开页面，后台会继续）';
+  let started = null;
   try {
-    const started = await api('/api/update', { method: 'POST', body: JSON.stringify({ force: false }) });
-    renderVersion(started);
-    toast(I.check + ' 已开始更新');
-    clearInterval(updatePollTimer);
-    updatePollTimer = setInterval(async () => {
-      const next = await checkVersion(false, true);
-      if (next && !next.running) {
-        clearInterval(updatePollTimer);
-        updatePollTimer = null;
-        if (next.ok === false) toast(I.warn + ' 更新失败，请查看日志', 4000);
-      }
-    }, 1500);
+    started = await api('/api/update', { method: 'POST', body: JSON.stringify({ force: false }) });
+    if (started && started.success === false) throw new Error(started.error || '更新接口不可用');
+    renderVersion(Object.assign({}, versionState, started || {}, { running: true, phase: (started && started.phase) || '准备更新' }));
+    toast(I.check + ' 已开始更新，进度会自动刷新');
+    beginUpdatePoll();
   } catch (error) {
-    toast(I.warn + ' ' + error.message, 4000);
+    // 更新开始后服务可能立刻重启，请求在返回前断开并不代表没开始。
+    const msg = String(error && error.message || error || '');
+    if (/fetch|network|Failed|ECONN|socket|terminated|aborted/i.test(msg)) {
+      $('updateStatus').textContent = '更新请求已发出，等待服务恢复…（可以离开页面，后台会继续）';
+      toast(I.check + ' 更新请求已发出，等待服务恢复…', 4000);
+      beginUpdatePoll();
+    } else {
+      // 接口明确报错时，后端通常已经写入失败原因。拉一次状态把日志和
+      // “更新失败”直接显示出来，不要静默恢复成原样让用户以为没点上。
+      updateBusy = false;
+      const latest = await checkVersion(false, true);
+      if (!latest) {
+        $('updateProgress').classList.add('hidden');
+        $('updateBtn').disabled = !!(versionState && versionState.supported === false);
+        $('updateCheckBtn').disabled = false;
+        $('updateBtn').textContent = '一键更新';
+      }
+      toast(I.warn + ' ' + msg, 5000);
+    }
   }
 }
+function beginUpdatePoll() {
+  clearInterval(updatePollTimer);
+  let tries = 0;
+  updatePollTimer = setInterval(async () => {
+    const next = await checkVersion(false, true);
+    if (!next) {
+      if (++tries > 140) {
+        clearInterval(updatePollTimer); updatePollTimer = null; updateBusy = false;
+        toast(I.warn + ' 等待服务恢复超时，请查看更新日志或服务状态', 5000);
+      }
+      return;
+    }
+    if (next.running) { tries = 0; return; }
+    clearInterval(updatePollTimer); updatePollTimer = null; updateBusy = false;
+    $('updateProgress').classList.add('hidden');
+    if (next.ok === false) {
+      $('updateBtn').textContent = '一键更新';
+      toast(I.warn + ' 更新失败，请查看日志', 4000);
+      return;
+    }
+    if (next.restartNeeded) {
+      $('updateStatus').textContent = '文件已更新，服务正在重启…';
+      setTimeout(() => location.reload(), 1200);
+      return;
+    }
+    if (next.ok === true) {
+      toast(I.check + ' 更新完成，正在刷新面板');
+      setTimeout(() => location.reload(), 800);
+    }
+  }, 1500);
+}
 function autoCheckVersion() {
-  checkVersion(false, true).then(() => checkVersion(true, true));
+  checkVersion(false, true).then(() => checkVersion(true, true)).then(state => {
+    if (state && state.running) beginUpdatePoll();
+  });
 }
 
 /* ============ 登录 / 退出 ============ */
